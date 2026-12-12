@@ -123,7 +123,12 @@ export class SalaCore {
       return; // TV desligada ou YouTube fora do ar: tenta na próxima
     }
     if (tempo) s.tempo = tempo;
-    if (videoId && videoId !== s.tocando) s.sugerida = null; // mudou de música: sugestão antiga não vale
+    if (videoId && videoId !== s.tocando) {
+      s.sugerida = null; // mudou de música: sugestão antiga não vale
+      // Sugestão enviada que a TV não tocou (o autoplay escolheu outra): tira da lista.
+      s.fila = s.fila.filter((m) => !m.pendente || m.id === videoId);
+      for (const m of s.fila) if (m.id === videoId) delete m.pendente;
+    }
     if (videoId) {
       s.tocando = videoId;
       const existente = s.fila.find((m) => m.id === videoId);
@@ -164,7 +169,7 @@ export class SalaCore {
   }
 
   /**
-   * Perto do fim da música, se ainda não há próxima, manda a sugestão para a
+   * No último minuto da música, se ainda não há próxima, manda a sugestão para a
    * TV (no lugar do autoplay do YouTube, que pode escolher algo que não é karaokê).
    */
   async confirmarSugestao(agora = Date.now()) {
@@ -172,7 +177,7 @@ export class SalaCore {
     if (!s.tv || !s.sugerida || s.sugerida.para !== s.tocando || !this.semProxima()) return;
     const { id, titulo } = s.sugerida;
     s.sugerida = null;
-    s.fila.push({ uid: ++s.seq, id, titulo, nome: NOME_AUTO, em: agora, auto: true });
+    s.fila.push({ uid: ++s.seq, id, titulo, nome: NOME_AUTO, em: agora, auto: true, pendente: true });
     await this.salvar();
     try {
       await this.tv("add", [id]);
@@ -207,7 +212,7 @@ export class SalaCore {
   async aoVivo() {
     await this.carregar();
     const resta = this.segundosRestantes();
-    if (resta <= 20 && resta > -5) await this.confirmarSugestao();
+    if (resta <= 60 && resta > -5) await this.confirmarSugestao();
     if (resta <= 35 && resta > -10 && !this.ouvindo) {
       // Escuta longa em segundo plano (não segura a resposta para o celular).
       this.ouvindo = true;
