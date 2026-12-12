@@ -5,6 +5,8 @@
 import { LoungeError, isVideoId, pairWithCode, sendToTv } from "./lounge.js";
 
 export const COOLDOWN_MS = 10_000;
+const CHECAGEM_TV_MS = 15_000; // de quanto em quanto tempo perguntar à TV o que está tocando
+export const NOME_AUTO = "📺 TV (automático)";
 const MAX_FILA = 200;
 const MAX_NOME = 30;
 const MAX_TITULO = 150;
@@ -46,7 +48,7 @@ export class SalaCore {
     const s = await this.carregar();
     return {
       tv: s.tv ? { nome: s.tv.nome } : null,
-      fila: s.fila.map(({ uid, id, titulo, nome }) => ({ uid, id, titulo, nome })),
+      fila: s.fila.map(({ uid, id, titulo, nome, auto }) => ({ uid, id, titulo, nome, ...(auto && { auto: true }) })),
       tocando: s.tocando,
       filaNaTv: s.filaNaTv,
     };
@@ -96,6 +98,45 @@ export class SalaCore {
       }
     }
     return { ...(await this.publico()), aviso };
+  }
+
+  /**
+   * Pergunta à TV o que está tocando (no máximo a cada 15s). Se for uma música
+   * que não está na fila (o autoplay do YouTube escolheu sozinho quando a fila
+   * acabou), ela entra na lista para todo mundo ver.
+   */
+  async atualizarTocando(agora = Date.now()) {
+    const s = await this.carregar();
+    if (!s.tv || agora - (s.ultimaChecagem ?? 0) < CHECAGEM_TV_MS) return;
+    s.ultimaChecagem = agora;
+    let videoId;
+    try {
+      videoId = (await this.tv("status")).nowPlaying;
+    } catch {
+      return; // TV desligada ou YouTube fora do ar: tenta na próxima
+    }
+    if (!videoId) return;
+    s.tocando = videoId;
+    if (!s.fila.some((m) => m.id === videoId)) {
+      const titulo = await this.tituloDoVideo(videoId);
+      s.fila.push({ uid: ++s.seq, id: videoId, titulo, nome: NOME_AUTO, em: agora, auto: true });
+    }
+    await this.salvar();
+  }
+
+  /** Título pelo oEmbed público do YouTube (não precisa de chave). */
+  async tituloDoVideo(videoId) {
+    try {
+      const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}`;
+      const res = await this.fetchFn(url);
+      if (res.ok) return String((await res.json()).title ?? videoId).slice(0, MAX_TITULO);
+    } catch {}
+    return "Música escolhida pelo YouTube";
+  }
+
+  async aoVivo() {
+    await this.atualizarTocando();
+    return this.publico();
   }
 
   // ---- Ações do admin ----
@@ -166,7 +207,7 @@ export class Sala {
 
   async fetch(request) {
     const { metodo, args = [] } = await request.json();
-    const permitidos = ["publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
+    const permitidos = ["aoVivo", "publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
     try {
       if (!permitidos.includes(metodo)) throw new SalaError("metodo", "Método inválido.");
       return Response.json(await this.core[metodo](...args));

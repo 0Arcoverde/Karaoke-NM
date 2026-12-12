@@ -92,6 +92,7 @@
         <button class="sec" data-acao="resume">⏯ Continuar</button>
         <button class="sec" data-acao="next">⏭ Próxima</button>
       </div>
+      <p id="agora" class="dica" hidden></p>
       <ul id="fila" class="lista"></ul>
     </section>
   </div>
@@ -224,6 +225,9 @@ function renderSala() {
   $("tvInfo").textContent = sala.tv ? `· 📺 ${sala.tv.nome}` : "· nenhuma TV conectada";
   $("tvConectada").hidden = !sala.tv; $("tvParear").hidden = !!sala.tv;
   $("nomeTv").textContent = sala.tv?.nome ?? "";
+  const atual = sala.fila.find((m) => m.id === sala.tocando);
+  $("agora").hidden = !atual;
+  $("agora").textContent = atual ? `🎶 Tocando agora: ${atual.titulo}` : "";
   const lista = $("fila");
   if (!sala.fila.length) { lista.replaceChildren(el("li", { className: "vazio", textContent: "A fila está vazia. Que tal pedir uma música?" })); return; }
   lista.replaceChildren(...sala.fila.map((m, i) => {
@@ -232,7 +236,7 @@ function renderSala() {
       thumb(m.id),
       el("div", { className: "info" },
         el("b", { textContent: `${agora ? "🎶 " : `${i + 1}. `}${m.titulo}` }),
-        el("small", { textContent: `pedida por ${m.nome}` })));
+        el("small", { textContent: m.auto ? "escolhida pelo YouTube (autoplay)" : `pedida por ${m.nome}` })));
     if (tokenAdmin) {
       const tocar = el("button", { className: "sec", textContent: "▶", title: "Tocar a partir desta" });
       tocar.onclick = () => controle("tocar", m.uid);
@@ -247,7 +251,12 @@ function renderSala() {
 async function atualizarSala() {
   try { sala = await api("/api/sala"); renderSala(); } catch {}
 }
-setInterval(() => { if (pagina === "fila" && !document.hidden) atualizarSala(); }, 5000);
+let ultimaAtualizacao = 0;
+setInterval(() => {
+  // Fila aberta: a cada 5s. Outras telas: a cada 15s (mantém o "tocando agora" em dia).
+  if (document.hidden || !nome) return;
+  if (pagina === "fila" || Date.now() - ultimaAtualizacao > 15000) { ultimaAtualizacao = Date.now(); atualizarSala(); }
+}, 5000);
 
 // ---------- nome ----------
 function salvarNome(n) {

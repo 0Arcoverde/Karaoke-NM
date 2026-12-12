@@ -205,6 +205,53 @@ export class LoungeSession {
     if (!res.ok) throw new LoungeError("falha_comando", `A TV recusou o comando ${name} (HTTP ${res.status}).`, res.status);
   }
 
+  /**
+   * Lê os eventos que a TV mandar durante "ms" milissegundos (o canal de
+   * eventos é um long-poll; cortamos a leitura no tempo limite).
+   */
+  async lerEventos(ms = 2500) {
+    if (!this.sid) throw new LoungeError("sem_sessao", "Sessão com a TV não está aberta.");
+    const query = new URLSearchParams({
+      name: this.name,
+      loungeIdToken: this.loungeToken,
+      SID: this.sid,
+      AID: String(this.lastEventId ?? 0),
+      gsessionid: this.gsessionid,
+      device: "REMOTE_CONTROL",
+      app: "youtube-desktop",
+      VER: "8",
+      v: "2",
+      RID: "rpc",
+      CI: "0",
+      TYPE: "xmlhttp",
+    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    let texto = "";
+    try {
+      const res = await this.fetchFn(`${LOUNGE_BASE}/bc/bind?${query}`, { signal: ctrl.signal });
+      if (!res.ok || !res.body) return;
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        texto += dec.decode(value, { stream: true });
+        if (/"nowPlaying"/.test(texto) && parseBindChunks(texto).some(([, [t]]) => t === "nowPlaying")) break;
+      }
+      reader.cancel().catch(() => {});
+    } catch {
+      // tempo esgotado ou conexão cortada: usa o que chegou
+    } finally {
+      clearTimeout(timer);
+    }
+    try {
+      this.handleEvents(parseBindChunks(texto));
+    } catch {
+      /* resposta parcial */
+    }
+  }
+
   /** Substitui a fila da TV e começa a tocar o primeiro vídeo. */
   setQueue(videoIds) {
     return this.command("setPlaylist", {
@@ -229,7 +276,12 @@ const ACTIONS = {
   pause: (s) => s.command("pause"),
   resume: (s) => s.command("play"),
   next: (s) => s.command("next"),
-  status: async () => {},
+  // Pergunta à TV o que está tocando.
+  status: async (s) => {
+    if (s.nowPlaying) return;
+    await s.command("getNowPlaying");
+    await s.lerEventos(2500);
+  },
   previous: (s) => s.command("previous"),
 };
 

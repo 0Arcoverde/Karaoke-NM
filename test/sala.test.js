@@ -112,6 +112,36 @@ test("rotas do admin exigem login; login devolve token que funciona", async () =
 
   res = await handleApi(new Request("https://x/api/sala"), env);
   const publico = await res.json();
-  assert.equal(publico.fila.length, 1);
+  assert.equal(publico.fila.filter((m) => !m.auto).length, 1);
   assert.equal(JSON.stringify(publico).includes("tok"), false);
 });
+
+test("música do autoplay entra na lista como automática, com título do oEmbed", async () => {
+  const yt = fakeYoutube();
+  const fetchFn = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname === "/oembed") return Response.json({ title: "Trem-Bala (Karaokê)" });
+    if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "1") return new Response(BIND_SEM_NOW);
+    if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "rpc") return new Response(`50\n[[4,["nowPlaying",{"videoId":"zzzzzzzzzzz","state":"1"}]]]\n`);
+    return yt(url, init);
+  };
+  const sala = new SalaCore(memoria(), fetchFn);
+  await sala.parear("123456789012");
+  await sala.atualizarTocando(100_000);
+  let p = await sala.publico();
+  assert.equal(p.tocando, "zzzzzzzzzzz");
+  assert.deepEqual(p.fila.map((m) => [m.titulo, m.auto]), [["Trem-Bala (Karaokê)", true]]);
+  assert.deepEqual(yt.comandos.map((c) => c.cmd), ["getNowPlaying"]);
+  // dentro de 15s não pergunta de novo; e não duplica a mesma música
+  await sala.atualizarTocando(105_000);
+  await sala.atualizarTocando(200_000);
+  p = await sala.publico();
+  assert.equal(p.fila.length, 1);
+  assert.equal(yt.comandos.length, 2);
+});
+
+const BIND_SEM_NOW = `60
+[[0,["c","SID1","",8]]
+,[1,["S","GS1"]]
+]
+`;
