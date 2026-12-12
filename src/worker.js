@@ -4,11 +4,13 @@
 //
 // Rotas:
 //   POST /api/tv/parear  { codigo, deviceId }                       -> { screenId, nome, loungeToken }
+//   GET  /api/buscar?q=...                                         -> { resultados: [{ videoId, titulo, canal, duracao, thumb }] }
 //   POST /api/tv/enviar  { screenId, loungeToken, deviceId, acao, videoIds? } -> { ok, loungeToken, tvConectada }
 //
 // acao: play (troca a fila e toca), add (adiciona ao fim), pause, resume, next, previous
 
 import { ACTION_NAMES, LoungeError, pairWithCode, sendToTv } from "./lounge.js";
+import { SearchError, searchKaraoke } from "./search.js";
 
 const MAX_VIDEOS = 50;
 const DEVICE_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -22,6 +24,7 @@ function json(data, status = 200) {
 }
 
 function errorResponse(err) {
+  if (err instanceof SearchError) return json({ erro: err.code, mensagem: err.message }, err.status);
   if (err instanceof LoungeError) {
     // Sem status = erro de validação nosso; com status = resposta do YouTube.
     const status =
@@ -45,8 +48,19 @@ function requireDeviceId(id) {
   return id;
 }
 
-export async function handleApi(request, fetchFn = fetch) {
-  const { pathname } = new URL(request.url);
+export async function handleApi(request, fetchFn = fetch, cache = undefined) {
+  const url = new URL(request.url);
+  const { pathname } = url;
+
+  if (pathname === "/api/buscar" && request.method === "GET") {
+    try {
+      const { resultados } = await searchKaraoke(url.searchParams.get("q"), { cache, fetchFn });
+      return json({ resultados });
+    } catch (err) {
+      return errorResponse(err);
+    }
+  }
+
   if (request.method !== "POST") return json({ erro: "metodo", mensagem: "Use POST." }, 405);
 
   try {
@@ -84,7 +98,7 @@ export async function handleApi(request, fetchFn = fetch) {
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname.startsWith("/api/")) return handleApi(request);
+    if (pathname.startsWith("/api/")) return handleApi(request, fetch, caches.default);
     return env.ASSETS.fetch(request);
   },
 };

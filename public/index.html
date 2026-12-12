@@ -23,7 +23,14 @@
   #fila { list-style: none; padding: 0; margin: 10px 0 0; }
   #fila li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #8882; }
   #fila img { width: 80px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; }
-  #fila span { flex: 1; font-family: monospace; font-size: .9rem; }
+  #fila span { flex: 1; font-size: .9rem; }
+  #resultados { list-style: none; padding: 0; margin: 10px 0 0; max-height: 60vh; overflow-y: auto; }
+  #resultados li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #8882; }
+  #resultados img { width: 96px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex: none; }
+  #resultados .info { flex: 1; min-width: 0; font-size: .9rem; }
+  #resultados .info b { display: block; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  #resultados .info small { opacity: .7; }
+  details summary { cursor: pointer; font-size: .9rem; opacity: .8; margin-top: 10px; }
   #status { min-height: 1.4em; font-size: .92rem; }
   .erro { color: #d33; }
   [hidden] { display: none !important; }
@@ -52,12 +59,24 @@
 </section>
 
 <section>
-  <h2>2. Fila de músicas</h2>
-  <div class="linha">
-    <input id="video" placeholder="Link ou ID do vídeo de karaokê">
-    <button id="btnAdd">Adicionar</button>
-  </div>
+  <h2>2. Buscar música</h2>
+  <form id="formBusca" class="linha">
+    <input id="busca" type="search" enterkeyhint="search" placeholder="Música ou artista (ex.: Evidências)">
+    <button>Buscar</button>
+  </form>
+  <ul id="resultados"></ul>
+</section>
+
+<section>
+  <h2>3. Fila de músicas</h2>
   <ul id="fila"></ul>
+  <details>
+    <summary>Adicionar por link do YouTube</summary>
+    <div class="linha">
+      <input id="video" placeholder="Link ou ID do vídeo de karaokê">
+      <button id="btnAdd">Adicionar</button>
+    </div>
+  </details>
   <div class="controles">
     <button id="btnTocar">▶ Tocar fila na TV</button>
     <button class="sec" data-acao="pause">⏸ Pausar</button>
@@ -78,7 +97,7 @@ const store = {
 let deviceId = store.get("karaoke.deviceId", null);
 if (!deviceId) { deviceId = crypto.randomUUID(); store.set("karaoke.deviceId", deviceId); }
 let tela = store.get("karaoke.tv", null);      // { screenId, nome, loungeToken }
-let fila = store.get("karaoke.fila", []);       // [videoId]
+let fila = store.get("karaoke.fila", []).map((x) => (typeof x === "string" ? { id: x, titulo: x } : x)); // [{ id, titulo }]
 let filaNaTv = false;                            // já mandamos a fila nesta visita?
 
 function status(msg, erro = false) { $("status").textContent = msg; $("status").className = erro ? "erro" : ""; }
@@ -100,11 +119,11 @@ function render() {
   $("secParear").hidden = !!tela;
   $("secTv").hidden = !tela;
   if (tela) $("nomeTv").textContent = tela.nome;
-  $("fila").replaceChildren(...fila.map((id, i) => {
+  $("fila").replaceChildren(...fila.map(({ id, titulo }, i) => {
     const li = document.createElement("li");
     const img = document.createElement("img");
     img.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; img.alt = "";
-    const span = document.createElement("span"); span.textContent = id;
+    const span = document.createElement("span"); span.textContent = titulo;
     const rm = document.createElement("button"); rm.className = "sec"; rm.textContent = "✕";
     rm.onclick = () => { fila.splice(i, 1); store.set("karaoke.fila", fila); render(); };
     li.append(img, span, rm);
@@ -142,16 +161,49 @@ $("btnParear").onclick = async () => {
 
 $("btnDesparear").onclick = () => { tela = null; localStorage.removeItem("karaoke.tv"); render(); status(""); };
 
-$("btnAdd").onclick = async () => {
+async function adicionar(id, titulo) {
+  fila.push({ id, titulo }); store.set("karaoke.fila", fila); render();
+  status(`Adicionada: ${titulo}`);
+  if (tela && filaNaTv) await enviar("add", [id]);   // já tocando: entra no fim da fila da TV
+}
+
+$("btnAdd").onclick = () => {
   const id = extrairId($("video").value);
   if (!id) return status("Não reconheci esse link de vídeo.", true);
-  fila.push(id); store.set("karaoke.fila", fila); $("video").value = ""; render();
-  if (tela && filaNaTv) await enviar("add", [id]);   // já tocando: entra no fim da fila da TV
+  $("video").value = "";
+  adicionar(id, id);
+};
+
+$("formBusca").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const q = $("busca").value.trim();
+  if (!q) return;
+  status("Buscando…");
+  $("busca").blur();
+  try {
+    const res = await fetch(`/api/buscar?q=${encodeURIComponent(q)}`);
+    const corpo = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(corpo.mensagem || `Erro ${res.status}`);
+    const lista = corpo.resultados;
+    status(lista.length ? "" : "Nada encontrado. Tente outro nome.");
+    $("resultados").replaceChildren(...lista.map((r) => {
+      const li = document.createElement("li");
+      const img = document.createElement("img"); img.src = r.thumb; img.alt = ""; img.loading = "lazy";
+      const info = document.createElement("div"); info.className = "info";
+      const b = document.createElement("b"); b.textContent = r.titulo;
+      const small = document.createElement("small"); small.textContent = `${r.canal} · ${r.duracao}`;
+      info.append(b, small);
+      const add = document.createElement("button"); add.textContent = "+ Fila";
+      add.onclick = () => { adicionar(r.videoId, r.titulo); add.textContent = "✓"; add.disabled = true; };
+      li.append(img, info, add);
+      return li;
+    }));
+  } catch (e) { status(e.message, true); }
 };
 
 $("btnTocar").onclick = async () => {
   if (!fila.length) return status("A fila está vazia.", true);
-  if (await enviar("play", fila)) filaNaTv = true;
+  if (await enviar("play", fila.map((m) => m.id))) filaNaTv = true;
 };
 document.querySelectorAll("[data-acao]").forEach((b) => (b.onclick = () => enviar(b.dataset.acao)));
 

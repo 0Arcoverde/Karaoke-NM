@@ -22,6 +22,13 @@ Celular (public/index.html) ──► Cloudflare Worker (src/worker.js) ──�
 O Worker existe porque o navegador não consegue chamar a Lounge API direto (CORS). Ele não guarda nada:
 cada requisição abre uma sessão curta com a TV, manda o comando e termina.
 
+### Busca de músicas
+
+`GET /api/buscar?q=...` usa a API interna do site do YouTube (InnerTube, `youtubei/v1/search`), também
+**não oficial**: não precisa de chave nem tem cota, mas pode mudar ou ser bloqueada. A busca acrescenta
+"karaoke" ao texto, ignora transmissões ao vivo e põe primeiro os vídeos com "karaokê" no título. Cada busca
+fica 1 dia em cache na borda da Cloudflare. Se a busca falhar, ainda dá para colar o link do vídeo.
+
 ### Rodar localmente
 
 ```bash
@@ -35,10 +42,10 @@ TV e celular **não** precisam estar na mesma rede: o pareamento passa pelos ser
 
 ### Riscos (leia antes de lançar)
 
-- A Lounge API **não é oficial nem documentada**. O Google pode mudá-la ou bloqueá-la a qualquer momento.
+- A Lounge API e a busca (InnerTube) **não são oficiais nem documentadas**. O Google pode mudá-la ou bloqueá-la a qualquer momento.
   O `npm run smoke:lounge` ajuda a perceber rápido quando quebrar.
 - As [políticas para desenvolvedores da API do YouTube](https://developers.google.com/youtube/terms/developer-policies)
-  (seção III.D.7) proíbem usar APIs não documentadas sem permissão. Por isso este módulo fica **isolado**:
-  não usa a chave da YouTube Data API, para não colocar a busca em risco se algo acontecer.
+  (seção III.D.7) proíbem usar APIs não documentadas sem permissão. O app não usa
+  nenhuma chave da YouTube Data API, então não há chave para ser revogada.
 - Algumas TVs mostram anúncios entre os vídeos, e o app pode exibir sugestões no fim da fila. Não temos controle sobre isso.
 - Plano B: a "página da TV" aberta no navegador da TV com o IFrame Player oficial.
