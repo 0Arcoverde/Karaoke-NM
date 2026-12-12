@@ -22,6 +22,17 @@ Celular (public/index.html) ──► Cloudflare Worker (src/worker.js) ──�
 O Worker existe porque o navegador não consegue chamar a Lounge API direto (CORS). Ele não guarda nada:
 cada requisição abre uma sessão curta com a TV, manda o comando e termina.
 
+### Como a festa funciona
+
+- Cada pessoa abre o site no celular, diz o nome e pede músicas pela busca. Há um intervalo de **10 segundos**
+  entre pedidos de uma mesma pessoa (conferido no servidor, por aparelho e por nome).
+- A fila é **compartilhada**: todo mundo vê a mesma lista, com o nome de quem pediu. Ela fica num Durable Object
+  da Cloudflare (`src/sala.js`).
+- O **admin** entra em ⚙️ Configuração com a senha, pareia a TV e controla a fila (tocar, pausar, pular,
+  remover, limpar). A senha vem do segredo `ADMIN_PASSWORD` do environment "Cloudflare" no GitHub; o deploy
+  copia esse segredo para o Worker.
+- O menu ☰ no topo separa Buscar, Fila e Configuração.
+
 ### Busca de músicas
 
 `GET /api/buscar?q=...` usa a API interna do site do YouTube (InnerTube, `youtubei/v1/search`), também

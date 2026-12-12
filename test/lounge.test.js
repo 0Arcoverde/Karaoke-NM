@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizePairingCode, pairWithCode, parseBindChunks, sendToTv, LoungeError } from "../src/lounge.js";
-import { handleApi } from "../src/worker.js";
 
 // Resposta real do canal "bind" (capturada contra o YouTube, sem TV ligada).
 const BIND_OK = `664
@@ -90,19 +89,4 @@ test("token expirado é renovado pelo screenId e devolvido", async () => {
 
 test("rejeita IDs de vídeo inválidos", async () => {
   await assert.rejects(sendToTv({ screenId: "s", loungeToken: "t", deviceId: "d", action: "play", videoIds: ["<script>"], fetchFn: fakeFetch({}) }), { code: "video_invalido" });
-});
-
-test("API do Worker valida entrada e responde em JSON", async () => {
-  const req = (path, body) => new Request(`https://x${path}`, { method: "POST", body: JSON.stringify(body) });
-  let res = await handleApi(req("/api/tv/enviar", { screenId: "scr123456", deviceId: "dev-12345678", acao: "formatar" }), fakeFetch({}));
-  assert.equal(res.status, 400);
-  assert.equal((await res.json()).erro, "acao_invalida");
-
-  res = await handleApi(req("/api/tv/parear", { codigo: "123456789012", deviceId: "dev-12345678" }), fakeFetch({}));
-  assert.equal(res.status, 404);
-
-  const f = fakeFetch({ connect: { body: BIND_OK }, command: { body: "ok" } });
-  res = await handleApi(req("/api/tv/enviar", { screenId: "scr123456", loungeToken: "tok1", deviceId: "dev-12345678", acao: "play", videoIds: ["dQw4w9WgXcQ"] }), f);
-  assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true, loungeToken: "tok1", tvConectada: true });
 });

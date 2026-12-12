@@ -1,20 +1,22 @@
-// Cloudflare Worker: serve a página estática (public/) e expõe uma API pequena
-// que fala com o app do YouTube da TV. O navegador não consegue chamar a
-// Lounge API direto (CORS), por isso o Worker faz a ponte.
+// Cloudflare Worker: serve a página (public/) e a API do karaokê.
 //
-// Rotas:
-//   POST /api/tv/parear  { codigo, deviceId }                       -> { screenId, nome, loungeToken }
-//   GET  /api/buscar?q=...                                         -> { resultados: [{ videoId, titulo, canal, duracao, thumb }] }
-//   POST /api/tv/enviar  { screenId, loungeToken, deviceId, acao, videoIds? } -> { ok, loungeToken, tvConectada }
+// Rotas públicas:
+//   GET  /api/buscar?q=...                         busca vídeos de karaokê
+//   GET  /api/sala                                 fila, TV conectada e o que está tocando
+//   POST /api/fila/adicionar { deviceId, nome, videoId, titulo }   (cooldown de 10s por pessoa)
+//   POST /api/admin/login    { senha }             -> { token }
 //
-// acao: play (troca a fila e toca), add (adiciona ao fim), pause, resume, next, previous
+// Rotas do admin (cabeçalho "authorization: Bearer <token>"):
+//   POST /api/admin/parear   { codigo }
+//   POST /api/admin/esquecer-tv
+//   POST /api/admin/controle { acao: tocar|pause|resume|next|previous|status, de?: uid }
+//   POST /api/admin/remover  { uid }
+//   POST /api/admin/limpar
 
-import { ACTION_NAMES, LoungeError, pairWithCode, sendToTv } from "./lounge.js";
+import { criarToken, senhaConfere, tokenValido } from "./auth.js";
 import { SearchError, searchKaraoke } from "./search.js";
 
-const MAX_VIDEOS = 50;
-const DEVICE_ID = /^[A-Za-z0-9-]{8,64}$/;
-const SCREEN_ID = /^[A-Za-z0-9_-]{8,128}$/;
+export { Sala } from "./sala.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -23,82 +25,89 @@ function json(data, status = 200) {
   });
 }
 
-function errorResponse(err) {
-  if (err instanceof SearchError) return json({ erro: err.code, mensagem: err.message }, err.status);
-  if (err instanceof LoungeError) {
-    // Sem status = erro de validação nosso; com status = resposta do YouTube.
-    const status =
-      err.code === "codigo_nao_encontrado" ? 404 : err.code === "token_expirado" ? 401 : !err.status || err.status === 400 ? 400 : 502;
-    return json({ erro: err.code, mensagem: err.message }, status);
-  }
-  console.error(err);
-  return json({ erro: "interno", mensagem: "Erro inesperado." }, 500);
+const erro = (code, mensagem, status) => json({ erro: code, mensagem }, status);
+
+/** Chama um método da sala (o Durable Object único do site). */
+async function sala(env, metodo, args = []) {
+  const stub = env.SALA.get(env.SALA.idFromName("principal"));
+  const res = await stub.fetch("https://sala/", { method: "POST", body: JSON.stringify({ metodo, args }) });
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
-async function readBody(request) {
+async function corpo(request) {
   try {
     return await request.json();
   } catch {
-    throw new LoungeError("json_invalido", "Corpo da requisição inválido.");
+    return {};
   }
 }
 
-function requireDeviceId(id) {
-  if (!DEVICE_ID.test(String(id ?? ""))) throw new LoungeError("device_invalido", "deviceId inválido.");
-  return id;
-}
-
-export async function handleApi(request, fetchFn = fetch, cache = undefined) {
+export async function handleApi(request, env, { fetchFn = fetch, cache } = {}) {
   const url = new URL(request.url);
   const { pathname } = url;
+  const metodo = request.method;
 
-  if (pathname === "/api/buscar" && request.method === "GET") {
+  if (pathname === "/api/buscar" && metodo === "GET") {
     try {
       const { resultados } = await searchKaraoke(url.searchParams.get("q"), { cache, fetchFn });
       return json({ resultados });
-    } catch (err) {
-      return errorResponse(err);
+    } catch (e) {
+      if (e instanceof SearchError) return erro(e.code, e.message, e.status);
+      throw e;
     }
   }
 
-  if (request.method !== "POST") return json({ erro: "metodo", mensagem: "Use POST." }, 405);
+  if (pathname === "/api/sala" && metodo === "GET") return sala(env, "publico");
 
-  try {
-    const body = await readBody(request);
+  if (metodo !== "POST") return erro("metodo", "Use POST.", 405);
+  const body = await corpo(request);
 
-    if (pathname === "/api/tv/parear") {
-      requireDeviceId(body.deviceId);
-      const screen = await pairWithCode(body.codigo, fetchFn);
-      return json({ screenId: screen.screenId, nome: screen.name, loungeToken: screen.loungeToken });
-    }
-
-    if (pathname === "/api/tv/enviar") {
-      const { screenId, loungeToken, deviceId, acao } = body;
-      requireDeviceId(deviceId);
-      if (!SCREEN_ID.test(String(screenId ?? ""))) throw new LoungeError("tela_invalida", "screenId inválido.");
-      if (!ACTION_NAMES.includes(acao)) throw new LoungeError("acao_invalida", "Ação inválida.");
-      const videoIds = Array.isArray(body.videoIds) ? body.videoIds.slice(0, MAX_VIDEOS) : [];
-      const result = await sendToTv({
-        screenId,
-        loungeToken: typeof loungeToken === "string" ? loungeToken : null,
-        deviceId,
-        action: acao,
-        videoIds,
-        fetchFn,
-      });
-      return json({ ok: true, loungeToken: result.loungeToken, tvConectada: result.screenOnline });
-    }
-
-    return json({ erro: "nao_encontrado", mensagem: "Rota não encontrada." }, 404);
-  } catch (err) {
-    return errorResponse(err);
+  if (pathname === "/api/fila/adicionar") {
+    const { deviceId, nome, videoId, titulo } = body;
+    return sala(env, "adicionar", [{ deviceId, nome, videoId, titulo }]);
   }
+
+  if (pathname === "/api/admin/login") {
+    if (!env.ADMIN_PASSWORD) return erro("sem_senha", "A senha do admin ainda não foi configurada (segredo ADMIN_PASSWORD).", 503);
+    if (!(await senhaConfere(body.senha, env.ADMIN_PASSWORD))) {
+      await new Promise((r) => setTimeout(r, 1000)); // atrasa tentativas de adivinhar
+      return erro("senha_errada", "Senha incorreta.", 401);
+    }
+    return json({ token: await criarToken(env.ADMIN_PASSWORD) });
+  }
+
+  if (pathname.startsWith("/api/admin/")) {
+    const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (!(await tokenValido(token, env.ADMIN_PASSWORD))) return erro("nao_autorizado", "Entre como admin de novo.", 401);
+
+    switch (pathname) {
+      case "/api/admin/parear":
+        return sala(env, "parear", [body.codigo]);
+      case "/api/admin/esquecer-tv":
+        return sala(env, "esquecerTv");
+      case "/api/admin/controle":
+        return sala(env, "controle", [body.acao, Number(body.de) || undefined]);
+      case "/api/admin/remover":
+        return sala(env, "remover", [Number(body.uid)]);
+      case "/api/admin/limpar":
+        return sala(env, "limpar");
+    }
+  }
+
+  return erro("nao_encontrado", "Rota não encontrada.", 404);
 }
 
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname.startsWith("/api/")) return handleApi(request, fetch, caches.default);
+    if (pathname.startsWith("/api/")) {
+      try {
+        return await handleApi(request, env, { cache: caches.default });
+      } catch (e) {
+        console.error(e);
+        return erro("interno", "Erro inesperado.", 500);
+      }
+    }
     return env.ASSETS.fetch(request);
   },
 };

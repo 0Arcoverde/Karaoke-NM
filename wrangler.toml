@@ -5,3 +5,12 @@ compatibility_date = "2026-12-01"
 [assets]
 directory = "./public"
 binding = "ASSETS"
+
+# Fila compartilhada: um Durable Object (SQLite, disponível no plano grátis).
+[[durable_objects.bindings]]
+name = "SALA"
+class_name = "Sala"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Sala"]

@@ -3,104 +3,184 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Karaokê na TV (experimental)</title>
+<title>Karaokê NM</title>
 <style>
-  :root { color-scheme: light dark; --acc: #e0336b; }
+  :root { color-scheme: light dark; --acc: #e0336b; --borda: #8884; }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; max-width: 560px; margin-inline: auto; line-height: 1.4; }
-  h1 { font-size: 1.4rem; margin: 0 0 4px; }
-  .aviso { font-size: .85rem; opacity: .75; margin: 0 0 16px; }
-  section { border: 1px solid #8884; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  body { font-family: system-ui, sans-serif; margin: 0; line-height: 1.4; }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: Canvas; border-bottom: 1px solid var(--borda); }
+  header h1 { font-size: 1.15rem; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header small { opacity: .75; }
+  #btnMenu { background: none; color: inherit; font-size: 1.6rem; padding: 2px 8px; }
+  #menu { position: fixed; top: 56px; left: 0; right: 0; z-index: 9; background: Canvas; border-bottom: 1px solid var(--borda); box-shadow: 0 8px 20px #0003; }
+  #menu button { display: block; width: 100%; text-align: left; background: none; color: inherit; border-radius: 0; padding: 14px 18px; font-size: 1.05rem; border-bottom: 1px solid var(--borda); }
+  #menu button.ativo { color: var(--acc); font-weight: 600; }
+  main { max-width: 560px; margin: 0 auto; padding: 14px 14px 80px; }
+  section { border: 1px solid var(--borda); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
   h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  .dica { font-size: .88rem; opacity: .75; }
   ol { padding-left: 20px; margin: 0 0 10px; font-size: .92rem; }
   input { font: inherit; padding: 10px; border-radius: 8px; border: 1px solid #8888; width: 100%; }
   button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 0; background: var(--acc); color: #fff; cursor: pointer; }
   button.sec { background: #8883; color: inherit; }
   button:disabled { opacity: .5; }
+  details summary { cursor: pointer; margin-top: 12px; }
   .linha { display: flex; gap: 8px; margin-top: 8px; }
   .linha input { flex: 1; }
-  .controles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  #fila { list-style: none; padding: 0; margin: 10px 0 0; }
-  #fila li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #8882; }
-  #fila img { width: 80px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; }
-  #fila span { flex: 1; font-size: .9rem; }
-  #resultados { list-style: none; padding: 0; margin: 10px 0 0; max-height: 60vh; overflow-y: auto; }
-  #resultados li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #8882; }
-  #resultados img { width: 96px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex: none; }
-  #resultados .info { flex: 1; min-width: 0; font-size: .9rem; }
-  #resultados .info b { display: block; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  #resultados .info small { opacity: .7; }
-  details summary { cursor: pointer; font-size: .9rem; opacity: .8; margin-top: 10px; }
-  #status { min-height: 1.4em; font-size: .92rem; }
-  .erro { color: #d33; }
+  .controles { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  ul.lista { list-style: none; padding: 0; margin: 10px 0 0; }
+  ul.lista li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #8882; }
+  ul.lista li.tocando { background: #e0336b1a; border-radius: 8px; padding-inline: 6px; }
+  ul.lista img { width: 96px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex: none; background: #8883; }
+  .info { flex: 1; min-width: 0; font-size: .9rem; }
+  .info b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .info small { opacity: .7; }
+  .acoes { display: flex; flex-direction: column; gap: 4px; }
+  .acoes button { padding: 6px 10px; }
+  #status { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: 92vw; padding: 10px 16px; border-radius: 10px; background: #222; color: #fff; font-size: .92rem; box-shadow: 0 4px 16px #0005; z-index: 20; }
+  #status.erro { background: #b3203f; }
+  .vazio { opacity: .7; font-size: .92rem; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<h1>🎤 Karaokê no app do YouTube da TV</h1>
-<p class="aviso">Protótipo experimental. Usa o pareamento "código de TV" do YouTube, que não é uma API oficial e pode parar de funcionar.</p>
+<header>
+  <button id="btnMenu" aria-label="Menu" aria-expanded="false">☰</button>
+  <h1>🎤 Karaokê <span id="tituloPagina"></span></h1>
+  <small id="quem"></small>
+</header>
+<nav id="menu" hidden>
+  <button data-pag="buscar">🔎 Buscar música</button>
+  <button data-pag="fila">📋 Fila</button>
+  <button data-pag="config">⚙️ Configuração</button>
+</nav>
 
-<section id="secParear">
-  <h2>1. Conectar a TV</h2>
-  <ol>
-    <li>Na TV, abra o app do YouTube.</li>
-    <li>Vá em <b>Configurações → Vincular com código de TV</b> (ou "Conectar com código de TV").</li>
-    <li>Digite aqui o código de 12 dígitos que aparece na tela.</li>
-  </ol>
-  <div class="linha">
-    <input id="codigo" inputmode="numeric" autocomplete="off" placeholder="123 456 789 012">
-    <button id="btnParear">Conectar</button>
+<main>
+  <section id="pag-nome" hidden>
+    <h2>Como você se chama?</h2>
+    <p class="dica">Seu nome aparece na fila junto com a música que você pedir.</p>
+    <form id="formNome" class="linha">
+      <input id="nome" maxlength="30" autocomplete="nickname" placeholder="Seu nome">
+      <button>Entrar</button>
+    </form>
+  </section>
+
+  <div id="pag-buscar" hidden>
+    <section>
+      <h2>Buscar música</h2>
+      <form id="formBusca" class="linha">
+        <input id="busca" type="search" enterkeyhint="search" placeholder="Música ou artista (ex.: Evidências)">
+        <button>Buscar</button>
+      </form>
+      <ul id="resultados" class="lista"></ul>
+      <details>
+        <summary class="dica">Adicionar por link do YouTube</summary>
+        <div class="linha">
+          <input id="video" placeholder="Link ou ID do vídeo de karaokê">
+          <button id="btnLink">Adicionar</button>
+        </div>
+      </details>
+    </section>
   </div>
-</section>
 
-<section id="secTv" hidden>
-  <h2>📺 Conectado: <span id="nomeTv"></span></h2>
-  <button class="sec" id="btnDesparear">Esquecer esta TV</button>
-</section>
+  <div id="pag-fila" hidden>
+    <section>
+      <h2>Fila <small id="tvInfo" class="dica"></small></h2>
+      <div class="controles" data-admin hidden>
+        <button data-acao="tocar">▶ Tocar fila na TV</button>
+        <button class="sec" data-acao="pause">⏸ Pausar</button>
+        <button class="sec" data-acao="resume">⏯ Continuar</button>
+        <button class="sec" data-acao="next">⏭ Próxima</button>
+      </div>
+      <ul id="fila" class="lista"></ul>
+    </section>
+  </div>
 
-<section>
-  <h2>2. Buscar música</h2>
-  <form id="formBusca" class="linha">
-    <input id="busca" type="search" enterkeyhint="search" placeholder="Música ou artista (ex.: Evidências)">
-    <button>Buscar</button>
-  </form>
-  <ul id="resultados"></ul>
-</section>
+  <div id="pag-config" hidden>
+    <section>
+      <h2>Seu nome</h2>
+      <form id="formTrocaNome" class="linha">
+        <input id="novoNome" maxlength="30">
+        <button>Salvar</button>
+      </form>
+    </section>
 
-<section>
-  <h2>3. Fila de músicas</h2>
-  <ul id="fila"></ul>
-  <details>
-    <summary>Adicionar por link do YouTube</summary>
-    <div class="linha">
-      <input id="video" placeholder="Link ou ID do vídeo de karaokê">
-      <button id="btnAdd">Adicionar</button>
+    <section id="secLogin">
+      <h2>Admin</h2>
+      <form id="formLogin" class="linha">
+        <input id="senha" type="password" autocomplete="current-password" placeholder="Senha do admin">
+        <button>Entrar</button>
+      </form>
+    </section>
+
+    <div data-admin hidden>
+      <section>
+        <h2>📺 TV</h2>
+        <div id="tvConectada" hidden>
+          <p>Conectado: <b id="nomeTv"></b></p>
+          <button class="sec" id="btnEsquecer">Esquecer esta TV</button>
+        </div>
+        <div id="tvParear">
+          <ol>
+            <li>Na TV, abra o app do YouTube.</li>
+            <li>Vá em <b>Configurações → Vincular com código de TV</b>.</li>
+            <li>Digite aqui o código de 12 dígitos.</li>
+          </ol>
+          <form id="formParear" class="linha">
+            <input id="codigo" inputmode="numeric" autocomplete="off" placeholder="123 456 789 012">
+            <button>Conectar</button>
+          </form>
+        </div>
+      </section>
+      <section>
+        <h2>Admin</h2>
+        <div class="controles">
+          <button class="sec" id="btnLimpar">🗑 Limpar a fila toda</button>
+          <button class="sec" id="btnSair">Sair do admin</button>
+        </div>
+      </section>
     </div>
-  </details>
-  <div class="controles">
-    <button id="btnTocar">▶ Tocar fila na TV</button>
-    <button class="sec" data-acao="pause">⏸ Pausar</button>
-    <button class="sec" data-acao="resume">⏯ Continuar</button>
-    <button class="sec" data-acao="next">⏭ Próxima</button>
+    <p class="dica">Protótipo experimental: usa o "código de TV" e a busca do YouTube, que não são APIs oficiais e podem parar de funcionar.</p>
   </div>
-</section>
+</main>
 
-<p id="status" role="status"></p>
+<div id="status" role="status" hidden></div>
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const store = {
+const ls = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  del: (k) => localStorage.removeItem(k),
 };
+const el = (tag, props = {}, ...filhos) => { const n = Object.assign(document.createElement(tag), props); n.append(...filhos); return n; };
+const thumb = (id) => el("img", { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, alt: "", loading: "lazy" });
 
-let deviceId = store.get("karaoke.deviceId", null);
-if (!deviceId) { deviceId = crypto.randomUUID(); store.set("karaoke.deviceId", deviceId); }
-let tela = store.get("karaoke.tv", null);      // { screenId, nome, loungeToken }
-let fila = store.get("karaoke.fila", []).map((x) => (typeof x === "string" ? { id: x, titulo: x } : x)); // [{ id, titulo }]
-let filaNaTv = false;                            // já mandamos a fila nesta visita?
+let deviceId = ls.get("karaoke.deviceId", null);
+if (!deviceId) { deviceId = crypto.randomUUID(); ls.set("karaoke.deviceId", deviceId); }
+let nome = ls.get("karaoke.nome", "");
+let tokenAdmin = ls.get("karaoke.admin", null);
+let sala = { tv: null, fila: [], tocando: null, filaNaTv: false };
+let pagina = "buscar";
+let cooldownAte = 0;
 
-function status(msg, erro = false) { $("status").textContent = msg; $("status").className = erro ? "erro" : ""; }
+let timerStatus;
+function status(msg, erro = false) {
+  clearTimeout(timerStatus);
+  const s = $("status");
+  s.hidden = !msg; s.textContent = msg; s.className = erro ? "erro" : "";
+  if (msg) timerStatus = setTimeout(() => (s.hidden = true), erro ? 6000 : 3000);
+}
+
+async function api(rota, dados, admin = false) {
+  const headers = { "content-type": "application/json" };
+  if (admin) headers.authorization = `Bearer ${tokenAdmin}`;
+  const res = await fetch(rota, dados === undefined ? {} : { method: "POST", headers, body: JSON.stringify(dados) });
+  const corpo = await res.json().catch(() => ({}));
+  if (res.status === 401 && admin) sairAdmin();
+  if (!res.ok) { const e = new Error(corpo.mensagem || `Erro ${res.status}`); e.corpo = corpo; throw e; }
+  return corpo;
+}
 
 function extrairId(texto) {
   const t = texto.trim();
@@ -115,99 +195,148 @@ function extrairId(texto) {
   return null;
 }
 
+// ---------- navegação (menu sanduíche) ----------
+const TITULOS = { buscar: "· Buscar", fila: "· Fila", config: "· Configuração" };
+function fecharMenu() { $("menu").hidden = true; $("btnMenu").setAttribute("aria-expanded", "false"); }
+function irPara(p) { pagina = p; fecharMenu(); render(); if (p === "fila") atualizarSala(); }
+$("btnMenu").onclick = () => {
+  const abrir = $("menu").hidden;
+  $("menu").hidden = !abrir; $("btnMenu").setAttribute("aria-expanded", String(abrir));
+};
+document.querySelectorAll("#menu [data-pag]").forEach((b) => (b.onclick = () => irPara(b.dataset.pag)));
+document.querySelector("main").addEventListener("click", fecharMenu);
+
 function render() {
-  $("secParear").hidden = !!tela;
-  $("secTv").hidden = !tela;
-  if (tela) $("nomeTv").textContent = tela.nome;
-  $("fila").replaceChildren(...fila.map(({ id, titulo }, i) => {
-    const li = document.createElement("li");
-    const img = document.createElement("img");
-    img.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; img.alt = "";
-    const span = document.createElement("span"); span.textContent = titulo;
-    const rm = document.createElement("button"); rm.className = "sec"; rm.textContent = "✕";
-    rm.onclick = () => { fila.splice(i, 1); store.set("karaoke.fila", fila); render(); };
-    li.append(img, span, rm);
+  const temNome = !!nome;
+  $("pag-nome").hidden = temNome;
+  $("btnMenu").hidden = !temNome;
+  for (const p of ["buscar", "fila", "config"]) $(`pag-${p}`).hidden = !temNome || pagina !== p;
+  document.querySelectorAll("#menu [data-pag]").forEach((b) => b.classList.toggle("ativo", b.dataset.pag === pagina));
+  $("tituloPagina").textContent = temNome ? TITULOS[pagina] : "";
+  $("quem").textContent = temNome ? `${nome}${tokenAdmin ? " 👑" : ""}` : "";
+  document.querySelectorAll("[data-admin]").forEach((n) => (n.hidden = !tokenAdmin));
+  $("secLogin").hidden = !!tokenAdmin;
+  $("novoNome").value = nome;
+  renderSala();
+}
+
+function renderSala() {
+  $("tvInfo").textContent = sala.tv ? `· 📺 ${sala.tv.nome}` : "· nenhuma TV conectada";
+  $("tvConectada").hidden = !sala.tv; $("tvParear").hidden = !!sala.tv;
+  $("nomeTv").textContent = sala.tv?.nome ?? "";
+  const lista = $("fila");
+  if (!sala.fila.length) { lista.replaceChildren(el("li", { className: "vazio", textContent: "A fila está vazia. Que tal pedir uma música?" })); return; }
+  lista.replaceChildren(...sala.fila.map((m, i) => {
+    const agora = sala.tocando === m.id;
+    const li = el("li", { className: agora ? "tocando" : "" },
+      thumb(m.id),
+      el("div", { className: "info" },
+        el("b", { textContent: `${agora ? "🎶 " : `${i + 1}. `}${m.titulo}` }),
+        el("small", { textContent: `pedida por ${m.nome}` })));
+    if (tokenAdmin) {
+      const tocar = el("button", { className: "sec", textContent: "▶", title: "Tocar a partir desta" });
+      tocar.onclick = () => controle("tocar", m.uid);
+      const rm = el("button", { className: "sec", textContent: "✕", title: "Remover" });
+      rm.onclick = async () => { try { sala = await api("/api/admin/remover", { uid: m.uid }, true); renderSala(); } catch (e) { status(e.message, true); } };
+      li.append(el("div", { className: "acoes" }, tocar, rm));
+    }
     return li;
   }));
-  document.querySelectorAll("#btnTocar, [data-acao]").forEach((b) => (b.disabled = !tela));
 }
 
-async function api(rota, dados) {
-  const res = await fetch(rota, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(dados) });
-  const corpo = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(corpo.mensagem || `Erro ${res.status}`);
-  return corpo;
+async function atualizarSala() {
+  try { sala = await api("/api/sala"); renderSala(); } catch {}
 }
+setInterval(() => { if (pagina === "fila" && !document.hidden) atualizarSala(); }, 5000);
 
-async function enviar(acao, videoIds = []) {
-  status("Enviando para a TV…");
+// ---------- nome ----------
+function salvarNome(n) {
+  n = n.replace(/\s+/g, " ").trim().slice(0, 30);
+  if (!n) { status("Digite seu nome.", true); return false; }
+  nome = n; ls.set("karaoke.nome", nome); render(); return true;
+}
+$("formNome").onsubmit = (e) => { e.preventDefault(); salvarNome($("nome").value); };
+$("formTrocaNome").onsubmit = (e) => { e.preventDefault(); if (salvarNome($("novoNome").value)) status("Nome salvo."); };
+
+// ---------- pedir música (cooldown de 10s, conferido também no servidor) ----------
+async function pedir(videoId, titulo, botao) {
+  const falta = Math.ceil((cooldownAte - Date.now()) / 1000);
+  if (falta > 0) return status(`Calma! Espere ${falta}s para pedir outra música.`, true);
+  if (botao) botao.disabled = true;
   try {
-    const r = await api("/api/tv/enviar", { screenId: tela.screenId, loungeToken: tela.loungeToken, deviceId, acao, videoIds });
-    if (r.loungeToken !== tela.loungeToken) { tela.loungeToken = r.loungeToken; store.set("karaoke.tv", tela); }
-    status(r.tvConectada ? "Pronto! ✅" : "Enviado, mas a TV parece desligada ou com o app do YouTube fechado.");
-    return true;
-  } catch (e) { status(e.message, true); return false; }
+    sala = await api("/api/fila/adicionar", { deviceId, nome, videoId, titulo });
+    cooldownAte = Date.now() + 10_000;
+    status(sala.aviso ?? `"${titulo}" entrou na fila (posição ${sala.fila.length}).`, !!sala.aviso);
+    if (botao) botao.textContent = "✓";
+  } catch (e) {
+    if (e.corpo?.espera) cooldownAte = Date.now() + e.corpo.espera * 1000;
+    status(e.message, true);
+    if (botao) botao.disabled = false;
+  }
 }
-
-$("btnParear").onclick = async () => {
-  status("Conectando…");
-  try {
-    tela = await api("/api/tv/parear", { codigo: $("codigo").value, deviceId });
-    store.set("karaoke.tv", tela);
-    status(`Conectado a ${tela.nome}.`);
-    render();
-  } catch (e) { status(e.message, true); }
-};
-
-$("btnDesparear").onclick = () => { tela = null; localStorage.removeItem("karaoke.tv"); render(); status(""); };
-
-async function adicionar(id, titulo) {
-  fila.push({ id, titulo }); store.set("karaoke.fila", fila); render();
-  status(`Adicionada: ${titulo}`);
-  if (tela && filaNaTv) await enviar("add", [id]);   // já tocando: entra no fim da fila da TV
-}
-
-$("btnAdd").onclick = () => {
-  const id = extrairId($("video").value);
-  if (!id) return status("Não reconheci esse link de vídeo.", true);
-  $("video").value = "";
-  adicionar(id, id);
-};
 
 $("formBusca").onsubmit = async (ev) => {
   ev.preventDefault();
   const q = $("busca").value.trim();
   if (!q) return;
-  status("Buscando…");
-  $("busca").blur();
+  status("Buscando…"); $("busca").blur();
   try {
-    const res = await fetch(`/api/buscar?q=${encodeURIComponent(q)}`);
-    const corpo = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(corpo.mensagem || `Erro ${res.status}`);
-    const lista = corpo.resultados;
-    status(lista.length ? "" : "Nada encontrado. Tente outro nome.");
-    $("resultados").replaceChildren(...lista.map((r) => {
-      const li = document.createElement("li");
-      const img = document.createElement("img"); img.src = r.thumb; img.alt = ""; img.loading = "lazy";
-      const info = document.createElement("div"); info.className = "info";
-      const b = document.createElement("b"); b.textContent = r.titulo;
-      const small = document.createElement("small"); small.textContent = `${r.canal} · ${r.duracao}`;
-      info.append(b, small);
-      const add = document.createElement("button"); add.textContent = "+ Fila";
-      add.onclick = () => { adicionar(r.videoId, r.titulo); add.textContent = "✓"; add.disabled = true; };
-      li.append(img, info, add);
-      return li;
+    const { resultados } = await api(`/api/buscar?q=${encodeURIComponent(q)}`);
+    status(resultados.length ? "" : "Nada encontrado. Tente outro nome.");
+    $("resultados").replaceChildren(...resultados.map((r) => {
+      const b = el("button", { textContent: "+ Fila" });
+      b.onclick = () => pedir(r.videoId, r.titulo, b);
+      return el("li", {}, thumb(r.videoId),
+        el("div", { className: "info" }, el("b", { textContent: r.titulo }), el("small", { textContent: `${r.canal} · ${r.duracao}` })), b);
     }));
   } catch (e) { status(e.message, true); }
 };
 
-$("btnTocar").onclick = async () => {
-  if (!fila.length) return status("A fila está vazia.", true);
-  if (await enviar("play", fila.map((m) => m.id))) filaNaTv = true;
+$("btnLink").onclick = () => {
+  const id = extrairId($("video").value);
+  if (!id) return status("Não reconheci esse link de vídeo.", true);
+  $("video").value = "";
+  pedir(id, "Vídeo do YouTube");
 };
-document.querySelectorAll("[data-acao]").forEach((b) => (b.onclick = () => enviar(b.dataset.acao)));
+
+// ---------- admin ----------
+function sairAdmin() { tokenAdmin = null; ls.del("karaoke.admin"); render(); }
+$("btnSair").onclick = sairAdmin;
+
+$("formLogin").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    ({ token: tokenAdmin } = await api("/api/admin/login", { senha: $("senha").value }));
+    ls.set("karaoke.admin", tokenAdmin); $("senha").value = "";
+    status("Você é admin. 👑"); await atualizarSala(); render();
+  } catch (err) { status(err.message, true); }
+};
+
+$("formParear").onsubmit = async (e) => {
+  e.preventDefault(); status("Conectando…");
+  try { sala = await api("/api/admin/parear", { codigo: $("codigo").value }, true); $("codigo").value = ""; status(`Conectado a ${sala.tv.nome}.`); render(); }
+  catch (err) { status(err.message, true); }
+};
+
+$("btnEsquecer").onclick = async () => {
+  try { sala = await api("/api/admin/esquecer-tv", {}, true); render(); } catch (e) { status(e.message, true); }
+};
+
+$("btnLimpar").onclick = async () => {
+  try { sala = await api("/api/admin/limpar", {}, true); status("Fila limpa."); render(); } catch (e) { status(e.message, true); }
+};
+
+async function controle(acao, de) {
+  status("Enviando para a TV…");
+  try {
+    sala = await api("/api/admin/controle", { acao, de }, true);
+    status(sala.aviso ?? "Pronto! ✅", !!sala.aviso); renderSala();
+  } catch (e) { status(e.message, true); }
+}
+document.querySelectorAll("[data-acao]").forEach((b) => (b.onclick = () => controle(b.dataset.acao)));
 
 render();
+atualizarSala();
 </script>
 </body>
 </html>

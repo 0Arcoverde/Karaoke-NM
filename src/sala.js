@@ -1,0 +1,183 @@
+// A "sala" do karaokê: a fila compartilhada por todos os celulares e a TV
+// pareada. Fica num Durable Object (um só para o site), assim todo mundo vê a
+// mesma fila e o admin controla a mesma TV.
+
+import { LoungeError, isVideoId, pairWithCode, sendToTv } from "./lounge.js";
+
+export const COOLDOWN_MS = 10_000;
+const MAX_FILA = 200;
+const MAX_NOME = 30;
+const MAX_TITULO = 150;
+
+export class SalaError extends Error {
+  constructor(code, message, status = 400, extra = {}) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
+const vazio = () => ({ tv: null, fila: [], filaNaTv: false, tocando: null, ultimos: {}, deviceId: crypto.randomUUID(), seq: 0 });
+
+export function limparNome(nome) {
+  return String(nome ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_NOME);
+}
+
+/** Lógica da sala, separada do Durable Object para poder testar em Node. */
+export class SalaCore {
+  /** @param {{get(k: string): Promise<any>, put(k: string, v: any): Promise<void>}} storage */
+  constructor(storage, fetchFn = fetch) {
+    this.storage = storage;
+    this.fetchFn = fetchFn;
+    this.s = null;
+  }
+
+  async carregar() {
+    if (!this.s) this.s = (await this.storage.get("estado")) ?? vazio();
+    return this.s;
+  }
+
+  async salvar() {
+    await this.storage.put("estado", this.s);
+  }
+
+  async publico() {
+    const s = await this.carregar();
+    return {
+      tv: s.tv ? { nome: s.tv.nome } : null,
+      fila: s.fila.map(({ uid, id, titulo, nome }) => ({ uid, id, titulo, nome })),
+      tocando: s.tocando,
+      filaNaTv: s.filaNaTv,
+    };
+  }
+
+  /** Manda uma ação para a TV e guarda o token renovado e o que está tocando. */
+  async tv(acao, videoIds = []) {
+    const s = await this.carregar();
+    if (!s.tv) throw new SalaError("sem_tv", "Nenhuma TV conectada. O admin precisa parear a TV em Configuração.");
+    const r = await sendToTv({ screenId: s.tv.screenId, loungeToken: s.tv.loungeToken, deviceId: s.deviceId, action: acao, videoIds, fetchFn: this.fetchFn });
+    s.tv.loungeToken = r.loungeToken;
+    if (r.nowPlaying) s.tocando = r.nowPlaying;
+    await this.salvar();
+    return r;
+  }
+
+  async adicionar({ deviceId, nome, videoId, titulo }, agora = Date.now()) {
+    const s = await this.carregar();
+    nome = limparNome(nome);
+    if (!nome) throw new SalaError("sem_nome", "Diga seu nome antes de pedir uma música.");
+    if (!isVideoId(videoId)) throw new SalaError("video_invalido", "Vídeo inválido.");
+    if (typeof deviceId !== "string" || deviceId.length < 8 || deviceId.length > 64) throw new SalaError("device_invalido", "Aparelho inválido.");
+    if (s.fila.length >= MAX_FILA) throw new SalaError("fila_cheia", "A fila está cheia. Espere algumas músicas tocarem.");
+
+    // Cooldown por aparelho e por nome (trocar de nome ou limpar o navegador não burla).
+    const chaves = [`d:${deviceId}`, `n:${nome.toLowerCase()}`];
+    const ultimo = Math.max(-Infinity, ...chaves.map((k) => s.ultimos[k] ?? -Infinity));
+    const espera = ultimo + COOLDOWN_MS - agora;
+    if (espera > 0) {
+      const seg = Math.ceil(espera / 1000);
+      throw new SalaError("cooldown", `Calma! Espere ${seg}s para pedir outra música.`, 429, { espera: seg });
+    }
+    for (const k of Object.keys(s.ultimos)) if (s.ultimos[k] + COOLDOWN_MS < agora) delete s.ultimos[k];
+    for (const k of chaves) s.ultimos[k] = agora;
+
+    const item = { uid: ++s.seq, id: videoId, titulo: String(titulo ?? videoId).slice(0, MAX_TITULO), nome, em: agora };
+    s.fila.push(item);
+    await this.salvar();
+
+    // Se a fila já está tocando na TV, a música entra no fim de lá também.
+    let aviso = null;
+    if (s.tv && s.filaNaTv) {
+      try {
+        await this.tv("add", [videoId]);
+      } catch (e) {
+        aviso = "Música na fila, mas não consegui avisar a TV agora. O admin pode reenviar a fila.";
+      }
+    }
+    return { ...(await this.publico()), aviso };
+  }
+
+  // ---- Ações do admin ----
+
+  async parear(codigo) {
+    const s = await this.carregar();
+    const tela = await pairWithCode(codigo, this.fetchFn);
+    s.tv = { screenId: tela.screenId, nome: tela.name, loungeToken: tela.loungeToken };
+    s.filaNaTv = false;
+    s.tocando = null;
+    await this.salvar();
+    return this.publico();
+  }
+
+  async esquecerTv() {
+    const s = await this.carregar();
+    s.tv = null;
+    s.filaNaTv = false;
+    s.tocando = null;
+    await this.salvar();
+    return this.publico();
+  }
+
+  /** acao: tocar (envia a fila a partir de "de"), pause, resume, next, previous, status */
+  async controle(acao, de) {
+    const s = await this.carregar();
+    let aviso = null;
+    if (acao === "tocar") {
+      const inicio = s.fila.findIndex((m) => m.uid === de);
+      const lista = s.fila.slice(Math.max(0, inicio)).map((m) => m.id).slice(0, 50);
+      if (!lista.length) throw new SalaError("fila_vazia", "A fila está vazia.");
+      const r = await this.tv("play", lista);
+      s.filaNaTv = true;
+      s.tocando = r.nowPlaying ?? lista[0];
+      if (!r.screenOnline) aviso = "Enviado, mas a TV parece desligada ou com o app do YouTube fechado.";
+    } else if (["pause", "resume", "next", "previous", "status"].includes(acao)) {
+      const r = await this.tv(acao);
+      if (!r.screenOnline) aviso = "A TV parece desligada ou com o app do YouTube fechado.";
+    } else {
+      throw new SalaError("acao_invalida", "Ação inválida.");
+    }
+    await this.salvar();
+    return { ...(await this.publico()), aviso };
+  }
+
+  async remover(uid) {
+    const s = await this.carregar();
+    s.fila = s.fila.filter((m) => m.uid !== uid);
+    await this.salvar();
+    return this.publico();
+  }
+
+  async limpar() {
+    const s = await this.carregar();
+    s.fila = [];
+    s.filaNaTv = false;
+    s.tocando = null;
+    await this.salvar();
+    return this.publico();
+  }
+}
+
+/** Durable Object: recebe {metodo, args} do Worker e chama a SalaCore. */
+export class Sala {
+  constructor(ctx) {
+    this.core = new SalaCore(ctx.storage);
+  }
+
+  async fetch(request) {
+    const { metodo, args = [] } = await request.json();
+    const permitidos = ["publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
+    try {
+      if (!permitidos.includes(metodo)) throw new SalaError("metodo", "Método inválido.");
+      return Response.json(await this.core[metodo](...args));
+    } catch (e) {
+      if (e instanceof SalaError) return Response.json({ erro: e.code, mensagem: e.message, ...e.extra }, { status: e.status });
+      if (e instanceof LoungeError) {
+        const status = e.code === "codigo_nao_encontrado" ? 404 : e.status ? 502 : 400;
+        return Response.json({ erro: e.code, mensagem: e.message }, { status });
+      }
+      console.error(e);
+      return Response.json({ erro: "interno", mensagem: "Erro inesperado." }, { status: 500 });
+    }
+  }
+}

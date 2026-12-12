@@ -49,11 +49,11 @@ test("busca chama o YouTube uma vez e depois usa o cache", async () => {
 });
 
 test("rota /api/buscar responde JSON e trata busca vazia", async () => {
-  let res = await handleApi(new Request("https://x/api/buscar?q=a"), async () => new Response("{}"));
+  let res = await handleApi(new Request("https://x/api/buscar?q=a"), {}, { fetchFn: async () => new Response("{}") });
   assert.equal(res.status, 400);
-  res = await handleApi(new Request("https://x/api/buscar?q=evidencias"), async () => new Response(JSON.stringify(RESPOSTA)));
+  res = await handleApi(new Request("https://x/api/buscar?q=evidencias"), {}, { fetchFn: async () => new Response(JSON.stringify(RESPOSTA)) });
   assert.equal(res.status, 200);
   assert.equal((await res.json()).resultados.length, 2);
-  res = await handleApi(new Request("https://x/api/buscar?q=evidencias"), async () => new Response("bloqueado", { status: 429 }));
+  res = await handleApi(new Request("https://x/api/buscar?q=evidencias"), {}, { fetchFn: async () => new Response("bloqueado", { status: 429 }) });
   assert.equal(res.status, 502);
 });

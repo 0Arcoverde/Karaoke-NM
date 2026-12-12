@@ -1,0 +1,117 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { SalaCore, Sala } from "../src/sala.js";
+import { criarToken, tokenValido, senhaConfere } from "../src/auth.js";
+import { handleApi } from "../src/worker.js";
+
+const BIND_OK = `100
+[[0,["c","SID1","",8]]
+,[1,["S","GS1"]]
+,[2,["loungeStatus",{"devices":"[{\\"type\\":\\"LOUNGE_SCREEN\\",\\"name\\":\\"Sala\\"}]"}]]
+,[3,["nowPlaying",{"videoId":"bbbbbbbbbbb"}]]
+]
+`;
+
+function memoria() {
+  const m = new Map();
+  return { get: async (k) => structuredClone(m.get(k)), put: async (k, v) => void m.set(k, structuredClone(v)) };
+}
+
+function fakeYoutube() {
+  const comandos = [];
+  const fn = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/get_screen")) return Response.json({ screen: { screenId: "scr123456", name: "TV da Sala", loungeToken: "tok" } });
+    if (u.pathname.endsWith("/bc/bind")) {
+      if (u.searchParams.get("RID") === "1") return new Response(BIND_OK);
+      const b = new URLSearchParams(init.body.toString());
+      comandos.push({ cmd: b.get("req0__sc"), ids: b.get("req0_videoIds") ?? b.get("req0_videoId") });
+      return new Response("ok");
+    }
+    return new Response("?", { status: 404 });
+  };
+  fn.comandos = comandos;
+  return fn;
+}
+
+const pedido = (over = {}) => ({ deviceId: "aparelho-1", nome: "Ana", videoId: "aaaaaaaaaaa", titulo: "Música A", ...over });
+
+test("pedir exige nome e respeita o cooldown de 10s por aparelho e por nome", async () => {
+  const sala = new SalaCore(memoria(), fakeYoutube());
+  await assert.rejects(sala.adicionar(pedido({ nome: "  " }), 0), { code: "sem_nome" });
+  const r = await sala.adicionar(pedido(), 1_000);
+  assert.equal(r.fila[0].nome, "Ana");
+  await assert.rejects(sala.adicionar(pedido({ videoId: "bbbbbbbbbbb" }), 5_000), (e) => e.code === "cooldown" && e.extra.espera === 6);
+  // mesmo nome em outro aparelho também espera
+  await assert.rejects(sala.adicionar(pedido({ deviceId: "aparelho-2", nome: "ana" }), 5_000), { code: "cooldown" });
+  // outra pessoa pode pedir na hora
+  await sala.adicionar(pedido({ deviceId: "aparelho-3", nome: "Bia" }), 5_000);
+  // depois de 10s, Ana pode de novo
+  const fim = await sala.adicionar(pedido({ videoId: "ccccccccccc" }), 11_001);
+  assert.deepEqual(fim.fila.map((m) => m.nome), ["Ana", "Bia", "Ana"]);
+});
+
+test("admin pareia, toca a fila e músicas novas entram na TV com addVideo", async () => {
+  const yt = fakeYoutube();
+  const sala = new SalaCore(memoria(), yt);
+  await sala.adicionar(pedido(), 0);
+  await sala.adicionar(pedido({ deviceId: "aparelho-2", nome: "Bia", videoId: "bbbbbbbbbbb" }), 0);
+  const p = await sala.parear("123456789012");
+  assert.deepEqual(p.tv, { nome: "TV da Sala" }); // token não vaza para o público
+  const t = await sala.controle("tocar");
+  assert.equal(t.filaNaTv, true);
+  assert.equal(t.tocando, "bbbbbbbbbbb"); // veio do nowPlaying da TV
+  await sala.adicionar(pedido({ deviceId: "aparelho-3", nome: "Caio", videoId: "ccccccccccc" }), 20_000);
+  assert.deepEqual(yt.comandos, [
+    { cmd: "setPlaylist", ids: "aaaaaaaaaaa,bbbbbbbbbbb" },
+    { cmd: "addVideo", ids: "ccccccccccc" },
+  ]);
+});
+
+test("tocar a partir de uma música, remover e limpar", async () => {
+  const yt = fakeYoutube();
+  const sala = new SalaCore(memoria(), yt);
+  for (const [i, v] of ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"].entries()) await sala.adicionar(pedido({ deviceId: `aparelho-${i}`, nome: `P${i}`, videoId: v }), 0);
+  await sala.parear("123456789012");
+  const { fila } = await sala.publico();
+  await sala.controle("tocar", fila[1].uid);
+  assert.equal(yt.comandos[0].ids, "bbbbbbbbbbb,ccccccccccc");
+  assert.equal((await sala.remover(fila[0].uid)).fila.length, 2);
+  assert.equal((await sala.limpar()).fila.length, 0);
+});
+
+test("token de admin: válido, adulterado e expirado", async () => {
+  const t = await criarToken("segredo", 0);
+  assert.equal(await tokenValido(t, "segredo", 1000), true);
+  assert.equal(await tokenValido(t, "outra", 1000), false);
+  assert.equal(await tokenValido(t.replace(/.$/, "0"), "segredo", 1000), t.endsWith("0"));
+  assert.equal(await tokenValido(t, "segredo", 13 * 3600 * 1000), false);
+  assert.equal(await senhaConfere("abc", "abc"), true);
+  assert.equal(await senhaConfere("abd", "abc"), false);
+});
+
+test("rotas do admin exigem login; login devolve token que funciona", async () => {
+  // Durable Object falso, em memória, usando a classe real.
+  const sala = new Sala({ storage: memoria() });
+  sala.core.fetchFn = fakeYoutube();
+  const env = { ADMIN_PASSWORD: "s3nha", SALA: { idFromName: () => "id", get: () => ({ fetch: (u, init) => sala.fetch(new Request(u, init)) }) } };
+  const post = (path, body, token) => new Request(`https://x${path}`, { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) });
+
+  let res = await handleApi(post("/api/admin/limpar", {}), env);
+  assert.equal(res.status, 401);
+  res = await handleApi(post("/api/admin/login", { senha: "s3nha" }), env);
+  const { token } = await res.json();
+  res = await handleApi(post("/api/admin/parear", { codigo: "123 456 789 012" }, token), env);
+  assert.equal((await res.json()).tv.nome, "TV da Sala");
+
+  res = await handleApi(post("/api/fila/adicionar", pedido()), env);
+  assert.equal(res.status, 200);
+  res = await handleApi(post("/api/fila/adicionar", pedido({ videoId: "bbbbbbbbbbb" })), env);
+  assert.equal(res.status, 429);
+  assert.ok((await res.json()).espera > 0);
+
+  res = await handleApi(new Request("https://x/api/sala"), env);
+  const publico = await res.json();
+  assert.equal(publico.fila.length, 1);
+  assert.equal(JSON.stringify(publico).includes("tok"), false);
+});

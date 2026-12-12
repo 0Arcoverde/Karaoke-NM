@@ -139,6 +139,7 @@ export class LoungeSession {
     this.ofs = 1;
     this.rid = 1;
     this.screenOnline = false;
+    this.nowPlaying = null; // videoId tocando na TV, se ela informar
   }
 
   async connect() {
@@ -168,6 +169,7 @@ export class LoungeSession {
       this.lastEventId = id;
       if (type === "c") this.sid = args[0];
       else if (type === "S") this.gsessionid = args[0];
+      else if (type === "nowPlaying") this.nowPlaying = args[0]?.videoId || null;
       else if (type === "loungeStatus") {
         try {
           const devices = JSON.parse(args[0]?.devices ?? "[]");
@@ -227,6 +229,7 @@ const ACTIONS = {
   pause: (s) => s.command("pause"),
   resume: (s) => s.command("play"),
   next: (s) => s.command("next"),
+  status: async () => {},
   previous: (s) => s.command("previous"),
 };
 
@@ -251,7 +254,7 @@ export async function sendToTv({ screenId, loungeToken, deviceId, action, videoI
     try {
       await session.connect();
       await run(session, videoIds);
-      return { loungeToken: token, screenOnline: session.screenOnline };
+      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying };
     } catch (err) {
       if (err instanceof LoungeError && err.code === "token_expirado" && attempt === 0) {
         token = null;
