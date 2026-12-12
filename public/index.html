@@ -35,6 +35,8 @@
   .info { flex: 1; min-width: 0; font-size: .9rem; }
   .info b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .info small { opacity: .7; }
+  ul.lista li.sugerida { opacity: .6; background: #8882; border-radius: 8px; padding-inline: 6px; border-bottom: 0; margin-top: 6px; }
+  ul.lista li.sugerida img { filter: grayscale(1); }
   .acoes { display: flex; flex-direction: column; gap: 4px; }
   .acoes button { padding: 6px 10px; }
   #status { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: 92vw; padding: 10px 16px; border-radius: 10px; background: #222; color: #fff; font-size: .92rem; box-shadow: 0 4px 16px #0005; z-index: 20; }
@@ -237,7 +239,10 @@ function renderSala() {
   $("agora").hidden = !atual;
   $("agora").textContent = atual ? `🎶 Tocando agora: ${atual.titulo}` : "";
   const lista = $("fila");
-  if (!sala.fila.length) { lista.replaceChildren(el("li", { className: "vazio", textContent: "A fila está vazia. Que tal pedir uma música?" })); return; }
+  if (!sala.fila.length && !sala.sugerida) { lista.replaceChildren(el("li", { className: "vazio", textContent: "A fila está vazia. Que tal pedir uma música?" })); return; }
+  const sugerida = sala.sugerida ? [el("li", { className: "sugerida" }, thumb(sala.sugerida.id),
+    el("div", { className: "info" }, el("b", { textContent: `⏭ ${sala.sugerida.titulo}` }),
+      el("small", { textContent: "próxima sugerida pelo YouTube · peça uma música para trocar" })))] : [];
   lista.replaceChildren(...sala.fila.map((m, i) => {
     const agora = sala.tocando === m.id;
     const li = el("li", { className: agora ? "tocando" : "" },
@@ -253,7 +258,7 @@ function renderSala() {
       li.append(el("div", { className: "acoes" }, tocar, rm));
     }
     return li;
-  }));
+  }), ...sugerida);
 }
 
 async function atualizarSala() {

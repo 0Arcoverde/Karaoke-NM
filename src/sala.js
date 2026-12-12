@@ -47,8 +47,12 @@ export class SalaCore {
 
   async publico() {
     const s = await this.carregar();
+    // A sugestão do autoplay só aparece se não há música pedida depois da atual.
+    const iAtual = s.fila.findLastIndex((m) => m.id === s.tocando);
+    const mostrarSugerida = s.sugerida && s.sugerida.id !== s.tocando && iAtual === s.fila.length - 1;
     return {
       tv: s.tv ? { nome: s.tv.nome } : null,
+      sugerida: mostrarSugerida ? { id: s.sugerida.id, titulo: s.sugerida.titulo } : null,
       fila: s.fila.map(({ uid, id, titulo, nome, auto }) => ({ uid, id, titulo, nome, ...(auto && { auto: true }) })),
       tocando: s.tocando,
       filaNaTv: s.filaNaTv,
@@ -87,6 +91,7 @@ export class SalaCore {
 
     const item = { uid: ++s.seq, id: videoId, titulo: String(titulo ?? videoId).slice(0, MAX_TITULO), nome, em: agora };
     s.fila.push(item);
+    s.sugerida = null; // a música pedida passa na frente da sugestão do YouTube
     await this.salvar();
 
     // Se a fila já está tocando na TV, a música entra no fim de lá também.
@@ -110,13 +115,15 @@ export class SalaCore {
     const s = await this.carregar();
     if (!s.tv || agora - (s.ultimaChecagem ?? 0) < CHECAGEM_TV_MS) return;
     s.ultimaChecagem = agora;
-    let videoId;
+    let videoId, upNext;
     try {
-      videoId = (await this.tv("status")).nowPlaying;
+      ({ nowPlaying: videoId, upNext } = await this.tv("status"));
     } catch {
       return; // TV desligada ou YouTube fora do ar: tenta na próxima
     }
-    if (!videoId) return;
+    if (upNext === null) s.sugerida = null;
+    else if (upNext && upNext !== s.sugerida?.id) s.sugerida = { id: upNext, titulo: await this.tituloDoVideo(upNext) };
+    if (!videoId) return this.salvar();
     s.tocando = videoId;
     const existente = s.fila.find((m) => m.id === videoId);
     if (existente?.auto && existente.titulo === SEM_TITULO) existente.titulo = await this.tituloDoVideo(videoId);
@@ -136,35 +143,6 @@ export class SalaCore {
       if (res.ok) return String((await res.json()).title ?? videoId).slice(0, MAX_TITULO);
     } catch {}
     return SEM_TITULO;
-  }
-
-  /** Diagnóstico temporário: quais eventos a TV manda (sem tokens). */
-  async debugTv() {
-    const s = await this.carregar();
-    if (!s.tv) return { erro: "sem tv" };
-    const { LoungeSession } = await import("./lounge.js");
-    const sess = new LoungeSession({ loungeToken: s.tv.loungeToken, deviceId: s.deviceId, fetchFn: this.fetchFn });
-    sess.log = [];
-    const passos = [];
-    try {
-      await sess.connect();
-      passos.push(["connect", sess.log.length]);
-      await sess.command("getNowPlaying");
-      await sess.lerEventos(6000);
-      passos.push(["lerEventos", sess.log.length]);
-    } catch (e) {
-      passos.push(["erro", String(e.message)]);
-    }
-    const resumo = sess.log.map(([id, [t, ...a]]) => [id, t, t === "loungeStatus" ? "(omitido)" : JSON.stringify(a).slice(0, 300)]);
-    let oembed;
-    try {
-      const f = this.fetchFn;
-      const r = await f(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${sess.nowPlaying}`)}`);
-      oembed = [r.status, (await r.text()).slice(0, 150)];
-    } catch (e) {
-      oembed = String(e);
-    }
-    return { passos, nowPlaying: sess.nowPlaying, oembed, eventos: resumo };
   }
 
   async aoVivo() {
@@ -240,7 +218,7 @@ export class Sala {
 
   async fetch(request) {
     const { metodo, args = [] } = await request.json();
-    const permitidos = ["debugTv", "aoVivo", "publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
+    const permitidos = ["aoVivo", "publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
     try {
       if (!permitidos.includes(metodo)) throw new SalaError("metodo", "Método inválido.");
       return Response.json(await this.core[metodo](...args));

@@ -120,9 +120,9 @@ test("música do autoplay entra na lista como automática, com título do oEmbed
   const yt = fakeYoutube();
   const fetchFn = async (url, init) => {
     const u = new URL(url);
-    if (u.pathname === "/oembed") return Response.json({ title: "Trem-Bala (Karaokê)" });
+    if (u.pathname === "/oembed") return Response.json({ title: u.searchParams.get("url").endsWith("yyyyyyyyyyy") ? "Sugestão Y" : "Trem-Bala (Karaokê)" });
     if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "1") return new Response(BIND_SEM_NOW);
-    if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "rpc") return new Response(`50\n[[4,["nowPlaying",{"videoId":"zzzzzzzzzzz","state":"1"}]]]\n`);
+    if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "rpc") return new Response(`50\n[[4,["nowPlaying",{"videoId":"zzzzzzzzzzz","state":"1"}]]\n,[5,["autoplayUpNext",{"videoId":"yyyyyyyyyyy"}]]]\n`);
     return yt(url, init);
   };
   const sala = new SalaCore(memoria(), fetchFn);
@@ -131,13 +131,16 @@ test("música do autoplay entra na lista como automática, com título do oEmbed
   let p = await sala.publico();
   assert.equal(p.tocando, "zzzzzzzzzzz");
   assert.deepEqual(p.fila.map((m) => [m.titulo, m.auto]), [["Trem-Bala (Karaokê)", true]]);
-  assert.deepEqual(yt.comandos.map((c) => c.cmd), ["getNowPlaying"]);
+  assert.deepEqual(p.sugerida, { id: "yyyyyyyyyyy", titulo: "Sugestão Y" });
+  assert.equal(yt.comandos.length, 0); // só leitura: nenhum comando para a TV
   // dentro de 15s não pergunta de novo; e não duplica a mesma música
   await sala.atualizarTocando(105_000);
   await sala.atualizarTocando(200_000);
   p = await sala.publico();
   assert.equal(p.fila.length, 1);
-  assert.equal(yt.comandos.length, 2);
+  // alguém pede uma música: a sugestão some
+  p = await sala.adicionar(pedido(), 300_000);
+  assert.equal(p.sugerida, null);
 });
 
 const BIND_SEM_NOW = `60

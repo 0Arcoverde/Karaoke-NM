@@ -140,6 +140,7 @@ export class LoungeSession {
     this.rid = 1;
     this.screenOnline = false;
     this.nowPlaying = null; // videoId tocando na TV, se ela informar
+    this.upNext = undefined; // próxima sugestão do autoplay (undefined = TV não informou)
   }
 
   async connect() {
@@ -173,6 +174,7 @@ export class LoungeSession {
       else if (type === "nowPlaying") this.nowPlaying = args[0]?.videoId || this.nowPlaying;
       // Ao conectar, a TV manda o estado da fila dela: "videoId" é o vídeo atual
       // (inclusive os que o autoplay escolheu).
+      else if (type === "autoplayUpNext") this.upNext = args[0]?.videoId || null;
       else if (type === "playlistModified") this.nowPlaying = args[0]?.videoId || this.nowPlaying;
       else if (type === "loungeStatus") {
         try {
@@ -242,7 +244,6 @@ export class LoungeSession {
         const { done, value } = await reader.read();
         if (done) break;
         texto += dec.decode(value, { stream: true });
-        if (/"nowPlaying"/.test(texto) && parseBindChunks(texto).some(([, [t]]) => t === "nowPlaying")) break;
       }
       reader.cancel().catch(() => {});
     } catch {
@@ -282,11 +283,8 @@ const ACTIONS = {
   resume: (s) => s.command("play"),
   next: (s) => s.command("next"),
   // Pergunta à TV o que está tocando.
-  status: async (s) => {
-    if (s.nowPlaying) return;
-    await s.command("getNowPlaying");
-    await s.lerEventos(2500);
-  },
+  // Só leitura: abre a sessão e escuta o estado que a TV manda (nenhum comando).
+  status: (s) => s.lerEventos(2500),
   previous: (s) => s.command("previous"),
 };
 
@@ -311,7 +309,7 @@ export async function sendToTv({ screenId, loungeToken, deviceId, action, videoI
     try {
       await session.connect();
       await run(session, videoIds);
-      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying };
+      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying, upNext: session.upNext };
     } catch (err) {
       if (err instanceof LoungeError && err.code === "token_expirado" && attempt === 0) {
         token = null;
