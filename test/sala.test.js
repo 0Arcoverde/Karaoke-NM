@@ -137,7 +137,7 @@ test("música do autoplay entra na lista como automática, com título do oEmbed
   let p = await sala.publico();
   assert.equal(p.tocando, "zzzzzzzzzzz");
   assert.deepEqual(p.fila.map((m) => [m.titulo, m.auto]), [["Trem-Bala (Karaokê)", true]]);
-  assert.deepEqual(p.sugerida, { id: "yyyyyyyyyyy", titulo: "Sugestão Y (Karaokê)" }); // pula o que não é karaokê
+  assert.equal(p.sugerida, null); // sugestão desligada
   assert.deepEqual(yt.comandos.map((c) => c.cmd), ["getNowPlaying"]); // só consulta, nada muda na TV
   // dentro de 15s não pergunta de novo; e não duplica a mesma música
   await sala.atualizarTocando(105_000);

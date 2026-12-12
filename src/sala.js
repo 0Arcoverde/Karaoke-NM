@@ -140,7 +140,7 @@ export class SalaCore {
     }
     // Conserta títulos que não vieram antes (até 2 por vez).
     for (const m of s.fila.filter((x) => x.titulo === SEM_TITULO).slice(0, 2)) m.titulo = await this.tituloDoVideo(m.id);
-    await this.atualizarSugestao();
+    s.sugerida = null; // sugestão de música removida a pedido
     await this.salvar();
   }
 

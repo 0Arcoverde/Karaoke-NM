@@ -35,8 +35,9 @@
   .info { flex: 1; min-width: 0; font-size: .9rem; }
   .info b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .info small { opacity: .7; }
-  ul.lista li.sugerida { opacity: .6; background: #8882; border-radius: 8px; padding-inline: 6px; border-bottom: 0; margin-top: 6px; }
-  ul.lista li.sugerida img { filter: grayscale(1); }
+  ul.lista li.anterior { opacity: .55; }
+  ul.lista li.mais { justify-content: center; border-bottom: 0; }
+  .info .rotulo { display: block; font-weight: 600; opacity: .8; font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; }
   .acoes { display: flex; flex-direction: column; gap: 4px; }
   .acoes button { padding: 6px 10px; }
   #status { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: 92vw; padding: 10px 16px; border-radius: 10px; background: #222; color: #fff; font-size: .92rem; box-shadow: 0 4px 16px #0005; z-index: 20; }
@@ -96,7 +97,6 @@
         <button class="sec" data-acao="next">⏭ Próxima</button>
       </div>
       <p id="semTv" class="dica" hidden>📺 Nenhuma TV conectada. O admin precisa parear a TV em ⚙️ Configuração para a fila tocar e para o site saber o que está tocando.</p>
-      <p id="agora" class="dica" hidden></p>
       <ul id="fila" class="lista"></ul>
     </section>
   </div>
@@ -231,40 +231,49 @@ function render() {
   renderSala();
 }
 
+let verTodas = false;
+
+function itemFila(m, rotulo, classe = "") {
+  const li = el("li", { className: classe },
+    thumb(m.id),
+    el("div", { className: "info" },
+      el("small", { className: "rotulo", textContent: rotulo }),
+      el("b", { textContent: m.titulo }),
+      el("small", { textContent: m.auto ? "escolhida pelo YouTube (autoplay)" : `pedida por ${m.nome}` })));
+  if (tokenAdmin) {
+    const tocar = el("button", { className: "sec", textContent: "▶", title: "Tocar a partir desta" });
+    tocar.onclick = () => controle("tocar", m.uid);
+    const rm = el("button", { className: "sec", textContent: "✕", title: "Remover" });
+    rm.onclick = async () => { try { sala = await api("/api/admin/remover", { uid: m.uid }, true); renderSala(); } catch (e) { status(e.message, true); } };
+    li.append(el("div", { className: "acoes" }, tocar, rm));
+  }
+  return li;
+}
+
 function renderSala() {
   $("tvInfo").textContent = sala.tv ? `· 📺 ${sala.tv.nome}` : "· nenhuma TV conectada";
   $("semTv").hidden = !!sala.tv;
   $("tvConectada").hidden = !sala.tv; $("tvParear").hidden = !!sala.tv;
   $("nomeTv").textContent = sala.tv?.nome ?? "";
-  const atual = sala.fila.find((m) => m.id === sala.tocando);
-  $("agora").hidden = !atual;
-  $("agora").textContent = atual ? `🎶 Tocando agora: ${atual.titulo}` : "";
   const lista = $("fila");
-  if (!sala.fila.length && !sala.sugerida) { lista.replaceChildren(el("li", { className: "vazio", textContent: "A fila está vazia. Que tal pedir uma música?" })); return; }
-  let sugerida = [];
-  if (sala.sugerida) {
-    const pedirSug = el("button", { className: "sec", textContent: "+ Pedir" });
-    pedirSug.onclick = () => pedir(sala.sugerida.id, sala.sugerida.titulo, pedirSug);
-    sugerida = [el("li", { className: "sugerida" }, thumb(sala.sugerida.id),
-      el("div", { className: "info" }, el("b", { textContent: `💡 ${sala.sugerida.titulo}` }),
-        el("small", { textContent: "sugestão de karaokê · toque em + Pedir para ela ser a próxima" })), pedirSug)];
+  // Mostra: a anterior, a atual e as duas próximas (o resto fica em "Ver todas").
+  const f = sala.fila;
+  const iAtual = sala.tocando ? f.map((m) => m.id).lastIndexOf(sala.tocando) : -1;
+  const anterior = iAtual > 0 ? f[iAtual - 1] : null;
+  const atual = iAtual >= 0 ? f[iAtual] : null;
+  const proximas = f.slice(iAtual + 1);
+  const itens = [];
+  if (anterior) itens.push(itemFila(anterior, "⏮ Anterior", "anterior"));
+  if (atual) itens.push(itemFila(atual, "🎶 Tocando agora", "tocando"));
+  const visiveis = verTodas ? proximas : proximas.slice(0, 2);
+  visiveis.forEach((m, i) => itens.push(itemFila(m, i === 0 ? "⏭ Próxima" : `${i + 1}ª próxima`)));
+  if (!proximas.length) itens.push(el("li", { className: "vazio", textContent: "Nenhuma música na fila. Que tal pedir uma?" }));
+  if (proximas.length > 2) {
+    const btn = el("button", { className: "sec", textContent: verTodas ? "Mostrar só as 2 próximas" : `Ver todas as próximas (${proximas.length})` });
+    btn.onclick = () => { verTodas = !verTodas; renderSala(); };
+    itens.push(el("li", { className: "mais" }, btn));
   }
-  lista.replaceChildren(...sala.fila.map((m, i) => {
-    const agora = sala.tocando === m.id;
-    const li = el("li", { className: agora ? "tocando" : "" },
-      thumb(m.id),
-      el("div", { className: "info" },
-        el("b", { textContent: `${agora ? "🎶 " : `${i + 1}. `}${m.titulo}` }),
-        el("small", { textContent: m.auto ? "escolhida pelo YouTube (autoplay)" : `pedida por ${m.nome}` })));
-    if (tokenAdmin) {
-      const tocar = el("button", { className: "sec", textContent: "▶", title: "Tocar a partir desta" });
-      tocar.onclick = () => controle("tocar", m.uid);
-      const rm = el("button", { className: "sec", textContent: "✕", title: "Remover" });
-      rm.onclick = async () => { try { sala = await api("/api/admin/remover", { uid: m.uid }, true); renderSala(); } catch (e) { status(e.message, true); } };
-      li.append(el("div", { className: "acoes" }, tocar, rm));
-    }
-    return li;
-  }), ...sugerida);
+  lista.replaceChildren(...itens);
 }
 
 async function atualizarSala() {
