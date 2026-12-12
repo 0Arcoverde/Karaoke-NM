@@ -171,11 +171,14 @@ export class LoungeSession {
       this.lastEventId = id;
       if (type === "c") this.sid = args[0];
       else if (type === "S") this.gsessionid = args[0];
-      else if (type === "nowPlaying") this.nowPlaying = args[0]?.videoId || this.nowPlaying;
+      else if (type === "nowPlaying") {
+        this.nowPlaying = args[0]?.videoId || this.nowPlaying;
+        const cur = Number(args[0]?.currentTime), dur = Number(args[0]?.duration);
+        if (dur > 0 && cur >= 0) this.tempo = { atual: cur, duracao: dur, em: Date.now() };
+      }
       // Ao conectar, a TV manda o estado da fila dela: "videoId" é o vídeo atual
       // (inclusive os que o autoplay escolheu).
-      if (!["c", "S", "loungeStatus"].includes(type)) (this.vistos ??= []).push([type, JSON.stringify(args).slice(0, 1500)]);
-      if (type === "c") {} else if (type === "autoplayUpNext") this.upNext = args[0]?.videoId || null;
+      else if (type === "autoplayUpNext") this.upNext = args[0]?.videoId || null;
       else if (type === "playlistModified") this.nowPlaying = args[0]?.videoId || this.nowPlaying;
       else if (type === "loungeStatus") {
         try {
@@ -284,8 +287,11 @@ const ACTIONS = {
   resume: (s) => s.command("play"),
   next: (s) => s.command("next"),
   // Pergunta à TV o que está tocando.
-  // Só leitura: abre a sessão e escuta o estado que a TV manda (nenhum comando).
-  status: (s) => s.lerEventos(2500),
+  // Pergunta o que está tocando e escuta a TV por um tempo (só consulta, não muda nada na TV).
+  status: async (s) => {
+    await s.command("getNowPlaying");
+    await s.lerEventos(s.ouvirMs ?? 2500);
+  },
   previous: (s) => s.command("previous"),
 };
 
@@ -295,7 +301,7 @@ export const ACTION_NAMES = Object.keys(ACTIONS);
  * Abre uma sessão, executa a ação e devolve o token usado (renovado, se o
  * antigo tinha expirado), para o celular guardar.
  */
-export async function sendToTv({ screenId, loungeToken, deviceId, action, videoIds = [], fetchFn = fetch }) {
+export async function sendToTv({ screenId, loungeToken, deviceId, action, videoIds = [], fetchFn = fetch, ouvirMs }) {
   const run = ACTIONS[action];
   if (!run) throw new LoungeError("acao_invalida", `Ação desconhecida: ${action}`);
   if ((action === "play" || action === "add") && videoIds.length === 0) {
@@ -307,10 +313,11 @@ export async function sendToTv({ screenId, loungeToken, deviceId, action, videoI
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!token) token = await refreshLoungeToken(screenId, fetchFn);
     const session = new LoungeSession({ loungeToken: token, deviceId, fetchFn });
+    session.ouvirMs = ouvirMs;
     try {
       await session.connect();
       await run(session, videoIds);
-      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying, upNext: session.upNext, vistos: session.vistos };
+      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying, upNext: session.upNext, tempo: session.tempo };
     } catch (err) {
       if (err instanceof LoungeError && err.code === "token_expirado" && attempt === 0) {
         token = null;

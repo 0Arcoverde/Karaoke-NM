@@ -60,10 +60,10 @@ export class SalaCore {
   }
 
   /** Manda uma ação para a TV e guarda o token renovado e o que está tocando. */
-  async tv(acao, videoIds = []) {
+  async tv(acao, videoIds = [], ouvirMs) {
     const s = await this.carregar();
     if (!s.tv) throw new SalaError("sem_tv", "Nenhuma TV conectada. O admin precisa parear a TV em Configuração.");
-    const r = await sendToTv({ screenId: s.tv.screenId, loungeToken: s.tv.loungeToken, deviceId: s.deviceId, action: acao, videoIds, fetchFn: this.fetchFn });
+    const r = await sendToTv({ screenId: s.tv.screenId, loungeToken: s.tv.loungeToken, deviceId: s.deviceId, action: acao, videoIds, fetchFn: this.fetchFn, ouvirMs });
     s.tv.loungeToken = r.loungeToken;
     if (r.nowPlaying) s.tocando = r.nowPlaying;
     await this.salvar();
@@ -111,29 +111,40 @@ export class SalaCore {
    * que não está na fila (o autoplay do YouTube escolheu sozinho quando a fila
    * acabou), ela entra na lista para todo mundo ver.
    */
-  async atualizarTocando(agora = Date.now()) {
+  async atualizarTocando(agora = Date.now(), ouvirMs = 2500) {
     const s = await this.carregar();
     if (!s.tv || agora - (s.ultimaChecagem ?? 0) < CHECAGEM_TV_MS) return;
     s.ultimaChecagem = agora;
-    let videoId, upNext;
+    let videoId, upNext, tempo;
     try {
-      let vistos;
-      ({ nowPlaying: videoId, upNext, vistos } = await this.tv("status"));
-      s.diag = { em: agora, vistos }; // diagnóstico temporário
+      ({ nowPlaying: videoId, upNext, tempo } = await this.tv("status", [], ouvirMs));
     } catch {
       return; // TV desligada ou YouTube fora do ar: tenta na próxima
     }
+    if (tempo) s.tempo = tempo;
+    if (videoId && videoId !== s.tocando) s.sugerida = null; // mudou de música: sugestão antiga não vale
     if (upNext === null) s.sugerida = null;
-    else if (upNext && upNext !== s.sugerida?.id) s.sugerida = { id: upNext, titulo: await this.tituloDoVideo(upNext) };
-    if (!videoId) return this.salvar();
-    s.tocando = videoId;
-    const existente = s.fila.find((m) => m.id === videoId);
-    if (existente?.auto && existente.titulo === SEM_TITULO) existente.titulo = await this.tituloDoVideo(videoId);
-    if (!existente) {
-      const titulo = await this.tituloDoVideo(videoId);
-      s.fila.push({ uid: ++s.seq, id: videoId, titulo, nome: NOME_AUTO, em: agora, auto: true });
+    else if (upNext && upNext !== videoId && upNext !== s.sugerida?.id) s.sugerida = { id: upNext, titulo: await this.tituloDoVideo(upNext) };
+    if (videoId) {
+      s.tocando = videoId;
+      const existente = s.fila.find((m) => m.id === videoId);
+      if (existente?.auto && existente.titulo === SEM_TITULO) existente.titulo = await this.tituloDoVideo(videoId);
+      if (!existente) {
+        const titulo = await this.tituloDoVideo(videoId);
+        s.fila.push({ uid: ++s.seq, id: videoId, titulo, nome: NOME_AUTO, em: agora, auto: true });
+      }
     }
     await this.salvar();
+  }
+
+  /**
+   * O YouTube só anuncia a próxima sugestão do autoplay nos segundos finais
+   * do vídeo. Perto do fim, fica ouvindo a TV até a música acabar.
+   */
+  segundosRestantes(agora = Date.now()) {
+    const t = this.s?.tempo;
+    if (!t) return Infinity;
+    return t.duracao - t.atual - (agora - t.em) / 1000;
   }
 
   /** Título pelo oEmbed público do YouTube (não precisa de chave). */
@@ -147,9 +158,20 @@ export class SalaCore {
     return SEM_TITULO;
   }
 
-  async aoVivo(diag) {
-    await this.atualizarTocando();
-    return diag ? { ...(await this.publico()), diag: this.s.diag } : this.publico();
+  async aoVivo() {
+    await this.carregar();
+    const resta = this.segundosRestantes();
+    if (resta <= 35 && resta > -10 && !this.ouvindo) {
+      // Escuta longa em segundo plano (não segura a resposta para o celular).
+      this.ouvindo = true;
+      this.s.ultimaChecagem = 0;
+      this.atualizarTocando(Date.now(), Math.min(45_000, (Math.max(resta, 0) + 8) * 1000))
+        .catch(() => {})
+        .finally(() => (this.ouvindo = false));
+    } else if (!this.ouvindo) {
+      await this.atualizarTocando();
+    }
+    return this.publico();
   }
 
   // ---- Ações do admin ----
