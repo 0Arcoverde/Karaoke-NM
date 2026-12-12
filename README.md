@@ -47,7 +47,17 @@ npm install
 npm run dev            # wrangler dev, abre em http://localhost:8787
 npm test               # testes unitários (sem rede)
 npm run smoke:lounge   # confere se o protocolo do YouTube ainda responde (usa a rede, não precisa de TV)
+npm run test:ui        # testes de interface num celular simulado (Playwright, sem rede)
+E2E_SENHA=... npm run e2e:tv   # ponta a ponta com uma "TV virtual" (youtube.com/tv no Chromium); veja o topo do script
 ```
+
+Os testes de interface (`test/ui/`) trocam a API por uma sala falsa e conferem o que o celular manda
+(nome, busca, cooldown, links, admin, controles, largura no celular). Precisam do Chromium do Playwright
+(`npx playwright install chromium`) e rodam no GitHub Actions a cada push (workflow "Testes").
+
+O `e2e:tv` abre o youtube.com/tv com user-agent de smart TV, pega o código de "Vincular com código de TV"
+e confere no vídeo da TV se a música começa, pausa, continua e pula. Usa a rede de verdade e não roda no CI.
+De IP de datacenter, o YouTube às vezes pede "confirme que não é um robô" na segunda música.
 
 TV e celular **não** precisam estar na mesma rede: o pareamento passa pelos servidores do YouTube.
 
