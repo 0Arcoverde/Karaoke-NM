@@ -27,10 +27,10 @@ jobs:
           TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ]; then
-            echo "::error::Faltam os segredos CLOUDFLARE_API_TOKEN e/ou CLOUDFLARE_ACCOUNT_ID (Settings > Secrets and variables > Actions)."
-            exit 1
-          fi
+          falta=0
+          [ -n "$TOKEN" ] && echo "CLOUDFLARE_API_TOKEN: ok" || { echo "::error::Segredo CLOUDFLARE_API_TOKEN não encontrado"; falta=1; }
+          [ -n "$ACCOUNT" ] && echo "CLOUDFLARE_ACCOUNT_ID: ok" || { echo "::error::Segredo CLOUDFLARE_ACCOUNT_ID não encontrado"; falta=1; }
+          exit $falta
 
       - name: Publicar Worker
         id: deploy
