@@ -58,6 +58,7 @@ export async function handleApi(request, env, { fetchFn = fetch, cache } = {}) {
   }
 
   if (pathname === "/api/sala" && metodo === "GET") return sala(env, "aoVivo");
+  if (pathname === "/api/debug/tv" && metodo === "GET") return sala(env, "debugTv"); // temporário
 
   if (metodo !== "POST") return erro("metodo", "Use POST.", 405);
   const body = await corpo(request);

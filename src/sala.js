@@ -7,6 +7,7 @@ import { LoungeError, isVideoId, pairWithCode, sendToTv } from "./lounge.js";
 export const COOLDOWN_MS = 10_000;
 const CHECAGEM_TV_MS = 15_000; // de quanto em quanto tempo perguntar à TV o que está tocando
 export const NOME_AUTO = "📺 TV (automático)";
+const SEM_TITULO = "Música escolhida pelo YouTube";
 const MAX_FILA = 200;
 const MAX_NOME = 30;
 const MAX_TITULO = 150;
@@ -117,7 +118,9 @@ export class SalaCore {
     }
     if (!videoId) return;
     s.tocando = videoId;
-    if (!s.fila.some((m) => m.id === videoId)) {
+    const existente = s.fila.find((m) => m.id === videoId);
+    if (existente?.auto && existente.titulo === SEM_TITULO) existente.titulo = await this.tituloDoVideo(videoId);
+    if (!existente) {
       const titulo = await this.tituloDoVideo(videoId);
       s.fila.push({ uid: ++s.seq, id: videoId, titulo, nome: NOME_AUTO, em: agora, auto: true });
     }
@@ -128,10 +131,32 @@ export class SalaCore {
   async tituloDoVideo(videoId) {
     try {
       const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}`;
-      const res = await this.fetchFn(url);
+      const f = this.fetchFn; // chamar como função solta: no Worker, fetch com outro "this" dá erro
+      const res = await f(url);
       if (res.ok) return String((await res.json()).title ?? videoId).slice(0, MAX_TITULO);
     } catch {}
-    return "Música escolhida pelo YouTube";
+    return SEM_TITULO;
+  }
+
+  /** Diagnóstico temporário: quais eventos a TV manda (sem tokens). */
+  async debugTv() {
+    const s = await this.carregar();
+    if (!s.tv) return { erro: "sem tv" };
+    const { LoungeSession } = await import("./lounge.js");
+    const sess = new LoungeSession({ loungeToken: s.tv.loungeToken, deviceId: s.deviceId, fetchFn: this.fetchFn });
+    sess.log = [];
+    const passos = [];
+    try {
+      await sess.connect();
+      passos.push(["connect", sess.log.length]);
+      await sess.command("getNowPlaying");
+      await sess.lerEventos(6000);
+      passos.push(["lerEventos", sess.log.length]);
+    } catch (e) {
+      passos.push(["erro", String(e.message)]);
+    }
+    const resumo = sess.log.map(([id, [t, ...a]]) => [id, t, t === "loungeStatus" ? "(omitido)" : JSON.stringify(a).slice(0, 300)]);
+    return { passos, nowPlaying: sess.nowPlaying, eventos: resumo };
   }
 
   async aoVivo() {
@@ -207,7 +232,7 @@ export class Sala {
 
   async fetch(request) {
     const { metodo, args = [] } = await request.json();
-    const permitidos = ["aoVivo", "publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
+    const permitidos = ["debugTv", "aoVivo", "publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
     try {
       if (!permitidos.includes(metodo)) throw new SalaError("metodo", "Método inválido.");
       return Response.json(await this.core[metodo](...args));
