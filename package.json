@@ -1,0 +1,14 @@
+{
+  "name": "karaoke-nm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js",
+    "smoke:lounge": "node scripts/smoke-lounge.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

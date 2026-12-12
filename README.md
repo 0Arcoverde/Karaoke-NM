@@ -1,0 +1,44 @@
+# Karaokê NM
+
+Karaokê online em português, gratuito. Toca vídeos de karaokê do YouTube.
+
+## Protótipo: tocar no app do YouTube da smart TV (experimental)
+
+O celular monta a fila e manda os vídeos direto para o **app do YouTube da TV**,
+usando o mesmo pareamento do "Vincular com código de TV".
+
+### Como funciona
+
+```
+Celular (public/index.html) ──► Cloudflare Worker (src/worker.js) ──► youtube.com/api/lounge ──► App do YouTube na TV
+```
+
+1. Na TV: YouTube → Configurações → **Vincular com código de TV**. Aparece um código de 12 dígitos.
+2. No celular, a pessoa digita o código. O Worker troca o código por um `screenId` e um `loungeToken`
+   (o token dura cerca de 14 dias e é renovado sozinho pelo `screenId`). O celular guarda isso no `localStorage`.
+3. "Tocar fila na TV" envia `setPlaylist` com todos os vídeos; músicas adicionadas depois entram com `addVideo`.
+   Pausar, continuar e próxima também funcionam.
+
+O Worker existe porque o navegador não consegue chamar a Lounge API direto (CORS). Ele não guarda nada:
+cada requisição abre uma sessão curta com a TV, manda o comando e termina.
+
+### Rodar localmente
+
+```bash
+npm install
+npm run dev            # wrangler dev, abre em http://localhost:8787
+npm test               # testes unitários (sem rede)
+npm run smoke:lounge   # confere se o protocolo do YouTube ainda responde (usa a rede, não precisa de TV)
+```
+
+TV e celular **não** precisam estar na mesma rede: o pareamento passa pelos servidores do YouTube.
+
+### Riscos (leia antes de lançar)
+
+- A Lounge API **não é oficial nem documentada**. O Google pode mudá-la ou bloqueá-la a qualquer momento.
+  O `npm run smoke:lounge` ajuda a perceber rápido quando quebrar.
+- As [políticas para desenvolvedores da API do YouTube](https://developers.google.com/youtube/terms/developer-policies)
+  (seção III.D.7) proíbem usar APIs não documentadas sem permissão. Por isso este módulo fica **isolado**:
+  não usa a chave da YouTube Data API, para não colocar a busca em risco se algo acontecer.
+- Algumas TVs mostram anúncios entre os vídeos, e o app pode exibir sugestões no fim da fila. Não temos controle sobre isso.
+- Plano B: a "página da TV" aberta no navegador da TV com o IFrame Player oficial.
