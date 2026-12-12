@@ -105,3 +105,47 @@ export async function searchKaraoke(q, { cache, fetchFn = fetch } = {}) {
   }
   return { resultados, cache: false };
 }
+
+const NEXT_URL = "https://www.youtube.com/youtubei/v1/next?prettyPrint=false";
+
+function acharTodos(node, chave, out = []) {
+  if (Array.isArray(node)) for (const v of node) acharTodos(v, chave, out);
+  else if (node && typeof node === "object") {
+    if (node[chave]) out.push(node[chave]);
+    for (const v of Object.values(node)) acharTodos(v, chave, out);
+  }
+  return out;
+}
+
+const ehKaraoke = (t) => /karaok|karaoque|playback|sing along|com letra/i.test(t ?? "");
+
+/**
+ * Próxima música sugerida depois de "videoId", usando os vídeos relacionados
+ * do YouTube (a mesma lista de onde sai o autoplay). Prefere vídeos de
+ * karaokê e pula os que já estão na fila.
+ * @returns {Promise<{id: string, titulo: string} | null>}
+ */
+export async function proximaSugestao(videoId, excluir = new Set(), fetchFn = fetch) {
+  const res = await fetchFn(NEXT_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept-language": "pt-BR,pt;q=0.9" },
+    body: JSON.stringify({ context: { client: CLIENT }, videoId }),
+  });
+  if (!res.ok) return null;
+  const r = (await res.json())?.contents?.twoColumnWatchNextResults ?? {};
+  const candidatos = [];
+  for (const l of acharTodos(r.secondaryResults, "lockupViewModel")) {
+    if (l.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO" || !l.contentId) continue;
+    candidatos.push({ id: l.contentId, titulo: l.metadata?.lockupMetadataViewModel?.title?.content ?? "" });
+  }
+  for (const v of acharTodos(r.secondaryResults, "compactVideoRenderer")) {
+    if (v.videoId) candidatos.push({ id: v.videoId, titulo: text(v.title) });
+  }
+  const auto = r.autoplay?.autoplay?.sets?.[0]?.autoplayVideo?.watchEndpoint?.videoId;
+  if (auto) {
+    const achado = candidatos.find((c) => c.id === auto);
+    candidatos.unshift(achado ?? { id: auto, titulo: "" });
+  }
+  const livres = candidatos.filter((c) => c.id !== videoId && !excluir.has(c.id));
+  return livres.find((c) => ehKaraoke(c.titulo)) ?? null;
+}

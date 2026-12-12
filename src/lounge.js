@@ -169,7 +169,6 @@ export class LoungeSession {
     if (this.log) for (const ev of events) this.log.push(ev);
     for (const [id, [type, ...args]] of events) {
       this.lastEventId = id;
-      if (!["c", "S", "loungeStatus", "noop"].includes(type)) (this.vistos ??= []).push(type === "nowPlaying" || type === "autoplayUpNext" ? [type, JSON.stringify(args).slice(0, 200)] : type);
       if (type === "c") this.sid = args[0];
       else if (type === "S") this.gsessionid = args[0];
       else if (type === "nowPlaying") {
@@ -318,7 +317,7 @@ export async function sendToTv({ screenId, loungeToken, deviceId, action, videoI
     try {
       await session.connect();
       await run(session, videoIds);
-      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying, upNext: session.upNext, tempo: session.tempo, vistos: session.vistos };
+      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying, upNext: session.upNext, tempo: session.tempo };
     } catch (err) {
       if (err instanceof LoungeError && err.code === "token_expirado" && attempt === 0) {
         token = null;

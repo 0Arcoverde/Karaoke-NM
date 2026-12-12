@@ -120,7 +120,13 @@ test("música do autoplay entra na lista como automática, com título do oEmbed
   const yt = fakeYoutube();
   const fetchFn = async (url, init) => {
     const u = new URL(url);
-    if (u.pathname === "/oembed") return Response.json({ title: u.searchParams.get("url").endsWith("yyyyyyyyyyy") ? "Sugestão Y" : "Trem-Bala (Karaokê)" });
+    if (u.pathname === "/oembed") return Response.json({ title: "Trem-Bala (Karaokê)" });
+    if (u.pathname === "/youtubei/v1/next") return Response.json({ contents: { twoColumnWatchNextResults: {
+      autoplay: { autoplay: { sets: [{ autoplayVideo: { watchEndpoint: { videoId: "xxxxxxxxxxx" } } }] } },
+      secondaryResults: { results: [
+        { lockupViewModel: { contentId: "xxxxxxxxxxx", contentType: "LOCKUP_CONTENT_TYPE_VIDEO", metadata: { lockupMetadataViewModel: { title: { content: "Clipe oficial" } } } } },
+        { lockupViewModel: { contentId: "yyyyyyyyyyy", contentType: "LOCKUP_CONTENT_TYPE_VIDEO", metadata: { lockupMetadataViewModel: { title: { content: "Sugestão Y (Karaokê)" } } } } },
+      ] } } } });
     if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "1") return new Response(BIND_SEM_NOW);
     if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "rpc") return new Response(`50\n[[4,["nowPlaying",{"videoId":"zzzzzzzzzzz","state":"1"}]]\n,[5,["autoplayUpNext",{"videoId":"yyyyyyyyyyy"}]]]\n`);
     return yt(url, init);
@@ -131,7 +137,7 @@ test("música do autoplay entra na lista como automática, com título do oEmbed
   let p = await sala.publico();
   assert.equal(p.tocando, "zzzzzzzzzzz");
   assert.deepEqual(p.fila.map((m) => [m.titulo, m.auto]), [["Trem-Bala (Karaokê)", true]]);
-  assert.deepEqual(p.sugerida, { id: "yyyyyyyyyyy", titulo: "Sugestão Y" });
+  assert.deepEqual(p.sugerida, { id: "yyyyyyyyyyy", titulo: "Sugestão Y (Karaokê)" }); // pula o que não é karaokê
   assert.deepEqual(yt.comandos.map((c) => c.cmd), ["getNowPlaying"]); // só consulta, nada muda na TV
   // dentro de 15s não pergunta de novo; e não duplica a mesma música
   await sala.atualizarTocando(105_000);
@@ -173,4 +179,32 @@ test("playlistModified do connect informa o vídeo atual (caso real de TV)", asy
   assert.equal(p.tocando, "3nBAoA5sZC4");
   assert.deepEqual(p.fila.map((m) => m.titulo), ["Música A", "Exagerado - Cazuza (Karaokê)"]);
   assert.ok(yt.comandos.every((c) => c.cmd === "getNowPlaying"));
+});
+
+test("perto do fim, a sugestão vai para a TV e entra na fila", async () => {
+  const yt = fakeYoutube();
+  const sala = new SalaCore(memoria(), yt);
+  await sala.parear("123456789012");
+  const s = await sala.carregar();
+  s.tocando = "aaaaaaaaaaa";
+  s.fila = [{ uid: 1, id: "aaaaaaaaaaa", titulo: "A", nome: "Ana" }];
+  s.sugerida = { id: "yyyyyyyyyyy", titulo: "Y (Karaokê)", para: "aaaaaaaaaaa" };
+  await sala.confirmarSugestao();
+  const p = await sala.publico();
+  assert.deepEqual(p.fila.map((m) => [m.id, !!m.auto]), [["aaaaaaaaaaa", false], ["yyyyyyyyyyy", true]]);
+  assert.equal(p.sugerida, null);
+  assert.deepEqual(yt.comandos, [{ cmd: "addVideo", ids: "yyyyyyyyyyy" }]);
+});
+
+test("se alguém pediu música, a sugestão não é enviada", async () => {
+  const yt = fakeYoutube();
+  const sala = new SalaCore(memoria(), yt);
+  await sala.parear("123456789012");
+  const s = await sala.carregar();
+  s.tocando = "aaaaaaaaaaa";
+  s.fila = [{ uid: 1, id: "aaaaaaaaaaa", titulo: "A", nome: "Ana" }];
+  s.sugerida = { id: "yyyyyyyyyyy", titulo: "Y", para: "aaaaaaaaaaa" };
+  await sala.adicionar(pedido({ videoId: "bbbbbbbbbbb" }), 0);
+  await sala.confirmarSugestao();
+  assert.ok(!yt.comandos.some((c) => c.ids === "yyyyyyyyyyy"));
 });

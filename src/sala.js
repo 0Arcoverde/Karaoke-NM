@@ -3,6 +3,7 @@
 // mesma fila e o admin controla a mesma TV.
 
 import { LoungeError, isVideoId, pairWithCode, sendToTv } from "./lounge.js";
+import { proximaSugestao } from "./search.js";
 
 export const COOLDOWN_MS = 10_000;
 const CHECAGEM_TV_MS = 15_000; // de quanto em quanto tempo perguntar à TV o que está tocando
@@ -47,9 +48,8 @@ export class SalaCore {
 
   async publico() {
     const s = await this.carregar();
-    // A sugestão do autoplay só aparece se não há música pedida depois da atual.
-    const iAtual = s.fila.findLastIndex((m) => m.id === s.tocando);
-    const mostrarSugerida = s.sugerida && s.sugerida.id !== s.tocando && iAtual === s.fila.length - 1;
+    // A sugestão só aparece se não há música pedida depois da atual.
+    const mostrarSugerida = s.sugerida && s.sugerida.para === s.tocando && s.fila.findLastIndex((m) => m.id === s.tocando) === s.fila.length - 1;
     return {
       tv: s.tv ? { nome: s.tv.nome } : null,
       sugerida: mostrarSugerida ? { id: s.sugerida.id, titulo: s.sugerida.titulo } : null,
@@ -115,19 +115,15 @@ export class SalaCore {
     const s = await this.carregar();
     if (!s.tv || agora - (s.ultimaChecagem ?? 0) < CHECAGEM_TV_MS) return;
     s.ultimaChecagem = agora;
-    let videoId, upNext, tempo, vistos;
+    let videoId, tempo;
+    delete s.diag;
     try {
-      ({ nowPlaying: videoId, upNext, tempo, vistos } = await this.tv("status", [], ouvirMs));
-      if (!Array.isArray(s.diag)) s.diag = [];
-      s.diag.push({ em: new Date(agora).toISOString().slice(11, 19), ouvirMs, vistos });
-      s.diag = s.diag.slice(-8);
+      ({ nowPlaying: videoId, tempo } = await this.tv("status", [], ouvirMs));
     } catch {
       return; // TV desligada ou YouTube fora do ar: tenta na próxima
     }
     if (tempo) s.tempo = tempo;
     if (videoId && videoId !== s.tocando) s.sugerida = null; // mudou de música: sugestão antiga não vale
-    if (upNext === null) s.sugerida = null;
-    else if (upNext && upNext !== videoId && upNext !== s.sugerida?.id) s.sugerida = { id: upNext, titulo: await this.tituloDoVideo(upNext) };
     if (videoId) {
       s.tocando = videoId;
       const existente = s.fila.find((m) => m.id === videoId);
@@ -137,7 +133,54 @@ export class SalaCore {
         s.fila.push({ uid: ++s.seq, id: videoId, titulo, nome: NOME_AUTO, em: agora, auto: true });
       }
     }
+    await this.atualizarSugestao();
     await this.salvar();
+  }
+
+  /** Nada pedido depois da música atual? */
+  semProxima() {
+    const s = this.s;
+    return !!s.tocando && s.fila.findLastIndex((m) => m.id === s.tocando) === s.fila.length - 1;
+  }
+
+  /**
+   * Quando ninguém pediu a próxima, o site escolhe uma sugestão de karaokê
+   * (relacionada à atual) e mostra em cinza. Se alguém pedir uma música, a
+   * sugestão é descartada.
+   */
+  async atualizarSugestao() {
+    const s = this.s;
+    if (!this.semProxima()) {
+      s.sugerida = null;
+      return;
+    }
+    if (s.sugerida?.para === s.tocando) return;
+    try {
+      const sug = await proximaSugestao(s.tocando, new Set(s.fila.map((m) => m.id)), this.fetchFn);
+      s.sugerida = sug ? { ...sug, para: s.tocando } : null;
+    } catch {
+      s.sugerida = null;
+    }
+  }
+
+  /**
+   * Perto do fim da música, se ainda não há próxima, manda a sugestão para a
+   * TV (no lugar do autoplay do YouTube, que pode escolher algo que não é karaokê).
+   */
+  async confirmarSugestao(agora = Date.now()) {
+    const s = this.s;
+    if (!s.tv || !s.sugerida || s.sugerida.para !== s.tocando || !this.semProxima()) return;
+    const { id, titulo } = s.sugerida;
+    s.sugerida = null;
+    s.fila.push({ uid: ++s.seq, id, titulo, nome: NOME_AUTO, em: agora, auto: true });
+    await this.salvar();
+    try {
+      await this.tv("add", [id]);
+      s.filaNaTv = true;
+      await this.salvar();
+    } catch {
+      /* se falhar, o autoplay do YouTube segue normalmente */
+    }
   }
 
   /**
@@ -161,10 +204,10 @@ export class SalaCore {
     return SEM_TITULO;
   }
 
-  async aoVivo(diag) {
+  async aoVivo() {
     await this.carregar();
-    if (diag) return { diag: this.s.diag, tempo: this.s.tempo, resta: this.segundosRestantes(), ouvindo: !!this.ouvindo };
     const resta = this.segundosRestantes();
+    if (resta <= 20 && resta > -5) await this.confirmarSugestao();
     if (resta <= 35 && resta > -10 && !this.ouvindo) {
       // Escuta longa em segundo plano (não segura a resposta para o celular).
       this.ouvindo = true;
