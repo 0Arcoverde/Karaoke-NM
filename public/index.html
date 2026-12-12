@@ -263,8 +263,15 @@ function renderSala() {
   const atual = iAtual >= 0 ? f[iAtual] : null;
   const proximas = f.slice(iAtual + 1);
   const itens = [];
-  if (anterior) itens.push(itemFila(anterior, "⏮ Anterior", "anterior"));
-  if (atual) itens.push(itemFila(atual, "🎶 Tocando agora", "tocando"));
+  if (sala.intervalo && atual) {
+    // Contagem de 5s entre as músicas: a que acabou vira "anterior".
+    itens.push(itemFila(atual, "⏮ Anterior", "anterior"));
+    itens.push(el("li", { className: "tocando" }, el("div", { className: "info" },
+      el("small", { className: "rotulo", textContent: "⏳ Intervalo" }), el("b", { textContent: "A próxima música começa em 5 segundos…" }))));
+  } else {
+    if (anterior) itens.push(itemFila(anterior, "⏮ Anterior", "anterior"));
+    if (atual) itens.push(itemFila(atual, "🎶 Tocando agora", "tocando"));
+  }
   const visiveis = verTodas ? proximas : proximas.slice(0, 2);
   visiveis.forEach((m, i) => itens.push(itemFila(m, i === 0 ? "⏭ Próxima" : `${i + 1}ª próxima`)));
   if (!proximas.length) itens.push(el("li", { className: "vazio", textContent: "Nenhuma música na fila. Que tal pedir uma?" }));
@@ -277,13 +284,47 @@ function renderSala() {
 }
 
 async function atualizarSala() {
-  try { sala = await api("/api/sala"); renderSala(); } catch {}
+  try { sala = await api("/api/sala"); renderSala(); verificarMinhaVez(); } catch {}
+}
+
+// ---------- notificação para quem pediu a música ----------
+const meusUids = new Set(ls.get("karaoke.meus", []));
+const avisados = new Set(ls.get("karaoke.avisados", []));
+let swReg = null;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").then((r) => (swReg = r)).catch(() => {});
+
+function pedirPermissaoNotificacao() {
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+}
+
+function notificar(titulo, corpo) {
+  status(`${titulo} ${corpo}`);
+  navigator.vibrate?.([300, 150, 300]);
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const opcoes = { body: corpo, tag: "karaoke-vez", renotify: true };
+  if (swReg) swReg.showNotification(titulo, opcoes).catch(() => {});
+  else try { new Notification(titulo, opcoes); } catch {}
+}
+
+function verificarMinhaVez() {
+  if (!meusUids.size) return;
+  const f = sala.fila;
+  const iAtual = sala.tocando ? f.map((m) => m.id).lastIndexOf(sala.tocando) : -1;
+  const atual = iAtual >= 0 ? f[iAtual] : null;
+  const proxima = f[iAtual + 1];
+  const avisar = (chave, titulo, corpo) => {
+    if (avisados.has(chave)) return;
+    avisados.add(chave); ls.set("karaoke.avisados", [...avisados].slice(-100));
+    notificar(titulo, corpo);
+  };
+  if (atual && meusUids.has(atual.uid) && !sala.intervalo) avisar(`vez:${atual.uid}`, "🎤 É a sua vez!", `"${atual.titulo}" está começando.`);
+  else if (proxima && meusUids.has(proxima.uid)) avisar(`prox:${proxima.uid}`, "⏭ Prepare-se!", `"${proxima.titulo}" é a próxima música.`);
 }
 let ultimaAtualizacao = 0;
 setInterval(() => {
   // Fila aberta: a cada 5s. Outras telas: a cada 15s (mantém o "tocando agora" em dia).
   if (document.hidden || !nome) return;
-  if (pagina === "fila" || Date.now() - ultimaAtualizacao > 15000) { ultimaAtualizacao = Date.now(); atualizarSala(); }
+  if (pagina === "fila" || meusUids.size || Date.now() - ultimaAtualizacao > 15000) { ultimaAtualizacao = Date.now(); atualizarSala(); }
 }, 5000);
 
 // ---------- nome ----------
@@ -303,6 +344,9 @@ async function pedir(videoId, titulo, botao) {
   try {
     sala = await api("/api/fila/adicionar", { deviceId, nome, videoId, titulo });
     cooldownAte = Date.now() + 10_000;
+    const meu = sala.fila.filter((m) => m.id === videoId && m.nome === nome).at(-1);
+    if (meu) { meusUids.add(meu.uid); ls.set("karaoke.meus", [...meusUids].slice(-50)); }
+    pedirPermissaoNotificacao();
     status(sala.aviso ?? `"${titulo}" entrou na fila (posição ${sala.fila.length}).`, !!sala.aviso);
     if (botao) botao.textContent = "✓";
   } catch (e) {

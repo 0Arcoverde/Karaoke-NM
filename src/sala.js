@@ -6,6 +6,13 @@ import { LoungeError, isVideoId, pairWithCode, sendToTv } from "./lounge.js";
 import { proximaSugestao, tituloPorNext } from "./search.js";
 
 export const COOLDOWN_MS = 10_000;
+// Vídeo de contagem regressiva (5s) tocado entre uma música e outra.
+export const CONTAGEM_ID = "z53sEOV21yY";
+
+/** [a, b, c] -> [a, contagem, b, contagem, c] */
+export function intercalar(ids) {
+  return ids.flatMap((id, i) => (i === 0 ? [id] : [CONTAGEM_ID, id]));
+}
 const CHECAGEM_TV_MS = 15_000; // de quanto em quanto tempo perguntar à TV o que está tocando
 export const NOME_AUTO = "📺 TV (automático)";
 const SEM_TITULO = "Música escolhida pelo YouTube";
@@ -55,6 +62,7 @@ export class SalaCore {
       sugerida: mostrarSugerida ? { id: s.sugerida.id, titulo: s.sugerida.titulo } : null,
       fila: s.fila.map(({ uid, id, titulo, nome, auto }) => ({ uid, id, titulo, nome, ...(auto && { auto: true }) })),
       tocando: s.tocando,
+      intervalo: !!s.intervalo,
       filaNaTv: s.filaNaTv,
     };
   }
@@ -65,7 +73,7 @@ export class SalaCore {
     if (!s.tv) throw new SalaError("sem_tv", "Nenhuma TV conectada. O admin precisa parear a TV em Configuração.");
     const r = await sendToTv({ screenId: s.tv.screenId, loungeToken: s.tv.loungeToken, deviceId: s.deviceId, action: acao, videoIds, fetchFn: this.fetchFn, ouvirMs });
     s.tv.loungeToken = r.loungeToken;
-    if (r.nowPlaying) s.tocando = r.nowPlaying;
+    if (r.nowPlaying && r.nowPlaying !== CONTAGEM_ID) s.tocando = r.nowPlaying;
     await this.salvar();
     return r;
   }
@@ -98,7 +106,7 @@ export class SalaCore {
     let aviso = null;
     if (s.tv && s.filaNaTv) {
       try {
-        await this.tv("add", [videoId]);
+        await this.tv("add", [CONTAGEM_ID, videoId]);
       } catch (e) {
         aviso = "Música na fila, mas não consegui avisar a TV agora. O admin pode reenviar a fila.";
       }
@@ -123,6 +131,8 @@ export class SalaCore {
       return; // TV desligada ou YouTube fora do ar: tenta na próxima
     }
     if (tempo) s.tempo = tempo;
+    s.intervalo = videoId === CONTAGEM_ID;
+    if (s.intervalo) return this.salvar(); // contagem entre músicas: não entra na fila
     if (videoId && videoId !== s.tocando) {
       s.sugerida = null; // mudou de música: sugestão antiga não vale
       // Sugestão enviada que a TV não tocou (o autoplay escolheu outra): tira da lista.
@@ -259,11 +269,12 @@ export class SalaCore {
     let aviso = null;
     if (acao === "tocar") {
       const inicio = s.fila.findIndex((m) => m.uid === de);
-      const lista = s.fila.slice(Math.max(0, inicio)).map((m) => m.id).slice(0, 50);
+      const lista = s.fila.slice(Math.max(0, inicio)).map((m) => m.id).slice(0, 25);
       if (!lista.length) throw new SalaError("fila_vazia", "A fila está vazia.");
-      const r = await this.tv("play", lista);
+      const r = await this.tv("play", intercalar(lista));
       s.filaNaTv = true;
-      s.tocando = r.nowPlaying ?? lista[0];
+      s.tocando = lista[0];
+      s.intervalo = false;
       if (!r.screenOnline) aviso = "Enviado, mas a TV parece desligada ou com o app do YouTube fechado.";
     } else if (["pause", "resume", "next", "previous", "status"].includes(acao)) {
       const r = await this.tv(acao);

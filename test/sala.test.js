@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SalaCore, Sala } from "../src/sala.js";
+import { SalaCore, Sala, CONTAGEM_ID } from "../src/sala.js";
 import { criarToken, tokenValido, senhaConfere } from "../src/auth.js";
 import { handleApi } from "../src/worker.js";
 
@@ -60,10 +60,11 @@ test("admin pareia, toca a fila e músicas novas entram na TV com addVideo", asy
   assert.deepEqual(p.tv, { nome: "TV da Sala" }); // token não vaza para o público
   const t = await sala.controle("tocar");
   assert.equal(t.filaNaTv, true);
-  assert.equal(t.tocando, "bbbbbbbbbbb"); // veio do nowPlaying da TV
+  assert.equal(t.tocando, "aaaaaaaaaaa"); // começa pela primeira da fila
   await sala.adicionar(pedido({ deviceId: "aparelho-3", nome: "Caio", videoId: "ccccccccccc" }), 20_000);
   assert.deepEqual(yt.comandos, [
-    { cmd: "setPlaylist", ids: "aaaaaaaaaaa,bbbbbbbbbbb" },
+    { cmd: "setPlaylist", ids: `aaaaaaaaaaa,${CONTAGEM_ID},bbbbbbbbbbb` },
+    { cmd: "addVideo", ids: CONTAGEM_ID },
     { cmd: "addVideo", ids: "ccccccccccc" },
   ]);
 });
@@ -75,7 +76,7 @@ test("tocar a partir de uma música, remover e limpar", async () => {
   await sala.parear("123456789012");
   const { fila } = await sala.publico();
   await sala.controle("tocar", fila[1].uid);
-  assert.equal(yt.comandos[0].ids, "bbbbbbbbbbb,ccccccccccc");
+  assert.equal(yt.comandos[0].ids, `bbbbbbbbbbb,${CONTAGEM_ID},ccccccccccc`);
   assert.equal((await sala.remover(fila[0].uid)).fila.length, 2);
   assert.equal((await sala.limpar()).fila.length, 0);
 });
@@ -207,4 +208,28 @@ test("se alguém pediu música, a sugestão não é enviada", async () => {
   await sala.adicionar(pedido({ videoId: "bbbbbbbbbbb" }), 0);
   await sala.confirmarSugestao();
   assert.ok(!yt.comandos.some((c) => c.ids === "yyyyyyyyyyy"));
+});
+
+test("contagem entre músicas não entra na fila e marca o intervalo", async () => {
+  const BIND_CONT = `100
+[[0,["c","SID1","",8]]
+,[1,["S","GS1"]]
+,[2,["playlistModified",{"videoId":"${CONTAGEM_ID}"}]]
+]
+`;
+  const yt = fakeYoutube();
+  const fetchFn = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "1") return new Response(BIND_CONT);
+    return yt(url, init);
+  };
+  const sala = new SalaCore(memoria(), fetchFn);
+  await sala.adicionar(pedido(), 0);
+  await sala.parear("123456789012");
+  (await sala.carregar()).tocando = "aaaaaaaaaaa";
+  await sala.atualizarTocando(100_000);
+  const p = await sala.publico();
+  assert.equal(p.intervalo, true);
+  assert.equal(p.tocando, "aaaaaaaaaaa");
+  assert.equal(p.fila.length, 1);
 });
