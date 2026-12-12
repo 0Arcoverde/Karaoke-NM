@@ -117,7 +117,9 @@ export class SalaCore {
     s.ultimaChecagem = agora;
     let videoId, upNext;
     try {
-      ({ nowPlaying: videoId, upNext } = await this.tv("status"));
+      let vistos;
+      ({ nowPlaying: videoId, upNext, vistos } = await this.tv("status"));
+      s.diag = { em: agora, vistos }; // diagnóstico temporário
     } catch {
       return; // TV desligada ou YouTube fora do ar: tenta na próxima
     }
@@ -145,9 +147,9 @@ export class SalaCore {
     return SEM_TITULO;
   }
 
-  async aoVivo() {
+  async aoVivo(diag) {
     await this.atualizarTocando();
-    return this.publico();
+    return diag ? { ...(await this.publico()), diag: this.s.diag } : this.publico();
   }
 
   // ---- Ações do admin ----

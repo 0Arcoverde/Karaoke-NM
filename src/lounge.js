@@ -174,7 +174,8 @@ export class LoungeSession {
       else if (type === "nowPlaying") this.nowPlaying = args[0]?.videoId || this.nowPlaying;
       // Ao conectar, a TV manda o estado da fila dela: "videoId" é o vídeo atual
       // (inclusive os que o autoplay escolheu).
-      else if (type === "autoplayUpNext") this.upNext = args[0]?.videoId || null;
+      if (!["c", "S", "loungeStatus"].includes(type)) (this.vistos ??= []).push([type, JSON.stringify(args).slice(0, 1500)]);
+      if (type === "c") {} else if (type === "autoplayUpNext") this.upNext = args[0]?.videoId || null;
       else if (type === "playlistModified") this.nowPlaying = args[0]?.videoId || this.nowPlaying;
       else if (type === "loungeStatus") {
         try {
@@ -309,7 +310,7 @@ export async function sendToTv({ screenId, loungeToken, deviceId, action, videoI
     try {
       await session.connect();
       await run(session, videoIds);
-      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying, upNext: session.upNext };
+      return { loungeToken: token, screenOnline: session.screenOnline, nowPlaying: session.nowPlaying, upNext: session.upNext, vistos: session.vistos };
     } catch (err) {
       if (err instanceof LoungeError && err.code === "token_expirado" && attempt === 0) {
         token = null;
