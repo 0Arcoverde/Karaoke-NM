@@ -3,7 +3,7 @@
 // mesma fila e o admin controla a mesma TV.
 
 import { LoungeError, isVideoId, pairWithCode, sendToTv } from "./lounge.js";
-import { proximaSugestao } from "./search.js";
+import { proximaSugestao, tituloPorNext } from "./search.js";
 
 export const COOLDOWN_MS = 10_000;
 const CHECAGEM_TV_MS = 15_000; // de quanto em quanto tempo perguntar à TV o que está tocando
@@ -138,6 +138,8 @@ export class SalaCore {
         s.fila.push({ uid: ++s.seq, id: videoId, titulo, nome: NOME_AUTO, em: agora, auto: true });
       }
     }
+    // Conserta títulos que não vieram antes (até 2 por vez).
+    for (const m of s.fila.filter((x) => x.titulo === SEM_TITULO).slice(0, 2)) m.titulo = await this.tituloDoVideo(m.id);
     await this.atualizarSugestao();
     await this.salvar();
   }
@@ -205,6 +207,9 @@ export class SalaCore {
       const f = this.fetchFn; // chamar como função solta: no Worker, fetch com outro "this" dá erro
       const res = await f(url);
       if (res.ok) return String((await res.json()).title ?? videoId).slice(0, MAX_TITULO);
+      // oEmbed recusa vídeos com incorporação desativada (401): tenta pela página do vídeo
+      const t = await tituloPorNext(videoId, f);
+      if (t) return t.slice(0, MAX_TITULO);
     } catch {}
     return SEM_TITULO;
   }
@@ -212,7 +217,8 @@ export class SalaCore {
   async aoVivo() {
     await this.carregar();
     const resta = this.segundosRestantes();
-    if (resta <= 60 && resta > -5) await this.confirmarSugestao();
+    // Envio automático da sugestão desligado: no teste real, o autoplay da TV
+    // ignorou o addVideo e escolheu outra música.
     if (resta <= 35 && resta > -10 && !this.ouvindo) {
       // Escuta longa em segundo plano (não segura a resposta para o celular).
       this.ouvindo = true;

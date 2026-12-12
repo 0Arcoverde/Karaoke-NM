@@ -149,3 +149,15 @@ export async function proximaSugestao(videoId, excluir = new Set(), fetchFn = fe
   const livres = candidatos.filter((c) => c.id !== videoId && !excluir.has(c.id));
   return livres.find((c) => ehKaraoke(c.titulo)) ?? null;
 }
+
+/** Título de um vídeo pela página "next" (funciona mesmo quando o oEmbed recusa). */
+export async function tituloPorNext(videoId, fetchFn = fetch) {
+  const res = await fetchFn(NEXT_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept-language": "pt-BR,pt;q=0.9" },
+    body: JSON.stringify({ context: { client: CLIENT }, videoId }),
+  });
+  if (!res.ok) return null;
+  const info = acharTodos(await res.json(), "videoPrimaryInfoRenderer")[0];
+  return text(info?.title) || null;
+}

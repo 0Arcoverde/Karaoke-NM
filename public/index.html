@@ -241,9 +241,14 @@ function renderSala() {
   $("agora").textContent = atual ? `🎶 Tocando agora: ${atual.titulo}` : "";
   const lista = $("fila");
   if (!sala.fila.length && !sala.sugerida) { lista.replaceChildren(el("li", { className: "vazio", textContent: "A fila está vazia. Que tal pedir uma música?" })); return; }
-  const sugerida = sala.sugerida ? [el("li", { className: "sugerida" }, thumb(sala.sugerida.id),
-    el("div", { className: "info" }, el("b", { textContent: `⏭ ${sala.sugerida.titulo}` }),
-      el("small", { textContent: "próxima sugerida pelo YouTube · peça uma música para trocar" })))] : [];
+  let sugerida = [];
+  if (sala.sugerida) {
+    const pedirSug = el("button", { className: "sec", textContent: "+ Pedir" });
+    pedirSug.onclick = () => pedir(sala.sugerida.id, sala.sugerida.titulo, pedirSug);
+    sugerida = [el("li", { className: "sugerida" }, thumb(sala.sugerida.id),
+      el("div", { className: "info" }, el("b", { textContent: `💡 ${sala.sugerida.titulo}` }),
+        el("small", { textContent: "sugestão de karaokê · toque em + Pedir para ela ser a próxima" })), pedirSug)];
+  }
   lista.replaceChildren(...sala.fila.map((m, i) => {
     const agora = sala.tocando === m.id;
     const li = el("li", { className: agora ? "tocando" : "" },
