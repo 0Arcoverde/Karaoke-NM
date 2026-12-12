@@ -99,7 +99,7 @@ try {
   await admin.waitForTimeout(1000); // a sala chega logo depois do login
   if (await admin.locator("#tvConectada").isVisible()) await admin.click("#btnEsquecer"); // TV de uma rodada anterior
   await admin.locator("#formParear").waitFor();
-  if (/localhost|127\.0\.0\.1/.test(SITE)) await admin.click("#btnLimpar"); // fila limpa (só no ambiente local)
+  if (/localhost|127\.0\.0\.1/.test(SITE)) await statusDepois(admin, () => admin.click("#btnLimpar")); // fila limpa (só no ambiente local)
   await admin.fill("#codigo", "000000000000");
   log(`código errado → ${await statusDepois(admin, () => admin.press("#codigo", "Enter"))}`);
   await admin.fill("#codigo", codigo);
