@@ -118,7 +118,8 @@ export class SalaCore {
     let videoId, upNext, tempo, vistos;
     try {
       ({ nowPlaying: videoId, upNext, tempo, vistos } = await this.tv("status", [], ouvirMs));
-      (s.diag ??= []).push({ em: new Date(agora).toISOString().slice(11, 19), ouvirMs, vistos });
+      if (!Array.isArray(s.diag)) s.diag = [];
+      s.diag.push({ em: new Date(agora).toISOString().slice(11, 19), ouvirMs, vistos });
       s.diag = s.diag.slice(-8);
     } catch {
       return; // TV desligada ou YouTube fora do ar: tenta na próxima
