@@ -115,9 +115,11 @@ export class SalaCore {
     const s = await this.carregar();
     if (!s.tv || agora - (s.ultimaChecagem ?? 0) < CHECAGEM_TV_MS) return;
     s.ultimaChecagem = agora;
-    let videoId, upNext, tempo;
+    let videoId, upNext, tempo, vistos;
     try {
-      ({ nowPlaying: videoId, upNext, tempo } = await this.tv("status", [], ouvirMs));
+      ({ nowPlaying: videoId, upNext, tempo, vistos } = await this.tv("status", [], ouvirMs));
+      (s.diag ??= []).push({ em: new Date(agora).toISOString().slice(11, 19), ouvirMs, vistos });
+      s.diag = s.diag.slice(-8);
     } catch {
       return; // TV desligada ou YouTube fora do ar: tenta na próxima
     }
@@ -158,8 +160,9 @@ export class SalaCore {
     return SEM_TITULO;
   }
 
-  async aoVivo() {
+  async aoVivo(diag) {
     await this.carregar();
+    if (diag) return { diag: this.s.diag, tempo: this.s.tempo, resta: this.segundosRestantes(), ouvindo: !!this.ouvindo };
     const resta = this.segundosRestantes();
     if (resta <= 35 && resta > -10 && !this.ouvindo) {
       // Escuta longa em segundo plano (não segura a resposta para o celular).
