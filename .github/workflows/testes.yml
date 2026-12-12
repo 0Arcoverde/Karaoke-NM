@@ -1,0 +1,27 @@
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches: [main, claude/project-thread-1s5mdp]
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - run: npm install --no-audit --no-fund
+
+      - name: Testes unitários
+        run: npm test
+
+      - name: Instalar o Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Testes de interface (celular simulado, sem rede)
+        run: npm run test:ui

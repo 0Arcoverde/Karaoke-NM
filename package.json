@@ -6,9 +6,12 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.js",
-    "smoke:lounge": "node scripts/smoke-lounge.js"
+    "smoke:lounge": "node scripts/smoke-lounge.js",
+    "test:ui": "node --test test/ui/*.test.js",
+    "e2e:tv": "node scripts/e2e-tv-virtual.js"
   },
   "devDependencies": {
+    "playwright": "^1.63.0",
     "wrangler": "^4.0.0"
   }
 }
