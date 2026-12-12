@@ -7,6 +7,7 @@ import { LoungeError, isVideoId, pairWithCode, sendToTv } from "./lounge.js";
 export const COOLDOWN_MS = 10_000;
 const CHECAGEM_TV_MS = 15_000; // de quanto em quanto tempo perguntar à TV o que está tocando
 export const NOME_AUTO = "📺 TV (automático)";
+const SEM_TITULO = "Música escolhida pelo YouTube";
 const MAX_FILA = 200;
 const MAX_NOME = 30;
 const MAX_TITULO = 150;
@@ -117,7 +118,9 @@ export class SalaCore {
     }
     if (!videoId) return;
     s.tocando = videoId;
-    if (!s.fila.some((m) => m.id === videoId)) {
+    const existente = s.fila.find((m) => m.id === videoId);
+    if (existente?.auto && existente.titulo === SEM_TITULO) existente.titulo = await this.tituloDoVideo(videoId);
+    if (!existente) {
       const titulo = await this.tituloDoVideo(videoId);
       s.fila.push({ uid: ++s.seq, id: videoId, titulo, nome: NOME_AUTO, em: agora, auto: true });
     }
@@ -128,10 +131,11 @@ export class SalaCore {
   async tituloDoVideo(videoId) {
     try {
       const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}`;
-      const res = await this.fetchFn(url);
+      const f = this.fetchFn; // chamar como função solta: no Worker, fetch com outro "this" dá erro
+      const res = await f(url);
       if (res.ok) return String((await res.json()).title ?? videoId).slice(0, MAX_TITULO);
     } catch {}
-    return "Música escolhida pelo YouTube";
+    return SEM_TITULO;
   }
 
   /** Diagnóstico temporário: quais eventos a TV manda (sem tokens). */
