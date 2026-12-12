@@ -156,7 +156,15 @@ export class SalaCore {
       passos.push(["erro", String(e.message)]);
     }
     const resumo = sess.log.map(([id, [t, ...a]]) => [id, t, t === "loungeStatus" ? "(omitido)" : JSON.stringify(a).slice(0, 300)]);
-    return { passos, nowPlaying: sess.nowPlaying, eventos: resumo };
+    let oembed;
+    try {
+      const f = this.fetchFn;
+      const r = await f(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${sess.nowPlaying}`)}`);
+      oembed = [r.status, (await r.text()).slice(0, 150)];
+    } catch (e) {
+      oembed = String(e);
+    }
+    return { passos, nowPlaying: sess.nowPlaying, oembed, eventos: resumo };
   }
 
   async aoVivo() {

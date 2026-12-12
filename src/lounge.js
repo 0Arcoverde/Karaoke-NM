@@ -233,7 +233,8 @@ export class LoungeSession {
     const timer = setTimeout(() => ctrl.abort(), ms);
     let texto = "";
     try {
-      const res = await this.fetchFn(`${LOUNGE_BASE}/bc/bind?${query}`, { signal: ctrl.signal });
+      const f = this.fetchFn; // função solta: no Worker, fetch com outro "this" dá erro
+      const res = await f(`${LOUNGE_BASE}/bc/bind?${query}`, { signal: ctrl.signal });
       if (!res.ok || !res.body) return;
       const reader = res.body.getReader();
       const dec = new TextDecoder();
