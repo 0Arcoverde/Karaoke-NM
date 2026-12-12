@@ -145,3 +145,29 @@ const BIND_SEM_NOW = `60
 ,[1,["S","GS1"]]
 ]
 `;
+
+test("playlistModified do connect informa o vídeo atual (caso real de TV)", async () => {
+  const yt = fakeYoutube();
+  const BIND_TV = `200
+[[0,["c","SID1","",8]]
+,[1,["S","GS1"]]
+,[2,["loungeStatus",{"devices":"[{\\"type\\":\\"LOUNGE_SCREEN\\"}]"}]]
+,[3,["playlistModified",{"listId":"RQ4K","firstVideoId":"aaaaaaaaaaa","videoId":"3nBAoA5sZC4"}]]
+,[4,["onAutoplayModeChanged",{"autoplayMode":"ENABLED"}]]
+]
+`;
+  const fetchFn = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname === "/oembed") return Response.json({ title: "Exagerado - Cazuza (Karaokê)" });
+    if (u.pathname.endsWith("/bc/bind") && u.searchParams.get("RID") === "1") return new Response(BIND_TV);
+    return yt(url, init);
+  };
+  const sala = new SalaCore(memoria(), fetchFn);
+  await sala.adicionar(pedido(), 0);
+  await sala.parear("123456789012");
+  await sala.atualizarTocando(100_000);
+  const p = await sala.publico();
+  assert.equal(p.tocando, "3nBAoA5sZC4");
+  assert.deepEqual(p.fila.map((m) => m.titulo), ["Música A", "Exagerado - Cazuza (Karaokê)"]);
+  assert.equal(yt.comandos.length, 0); // não precisou perguntar
+});

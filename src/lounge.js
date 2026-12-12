@@ -170,7 +170,10 @@ export class LoungeSession {
       this.lastEventId = id;
       if (type === "c") this.sid = args[0];
       else if (type === "S") this.gsessionid = args[0];
-      else if (type === "nowPlaying") this.nowPlaying = args[0]?.videoId || null;
+      else if (type === "nowPlaying") this.nowPlaying = args[0]?.videoId || this.nowPlaying;
+      // Ao conectar, a TV manda o estado da fila dela: "videoId" é o vídeo atual
+      // (inclusive os que o autoplay escolheu).
+      else if (type === "playlistModified") this.nowPlaying = args[0]?.videoId || this.nowPlaying;
       else if (type === "loungeStatus") {
         try {
           const devices = JSON.parse(args[0]?.devices ?? "[]");
