@@ -134,6 +134,27 @@ export class SalaCore {
     return "Música escolhida pelo YouTube";
   }
 
+  /** Diagnóstico temporário: quais eventos a TV manda (sem tokens). */
+  async debugTv() {
+    const s = await this.carregar();
+    if (!s.tv) return { erro: "sem tv" };
+    const { LoungeSession } = await import("./lounge.js");
+    const sess = new LoungeSession({ loungeToken: s.tv.loungeToken, deviceId: s.deviceId, fetchFn: this.fetchFn });
+    sess.log = [];
+    const passos = [];
+    try {
+      await sess.connect();
+      passos.push(["connect", sess.log.length]);
+      await sess.command("getNowPlaying");
+      await sess.lerEventos(6000);
+      passos.push(["lerEventos", sess.log.length]);
+    } catch (e) {
+      passos.push(["erro", String(e.message)]);
+    }
+    const resumo = sess.log.map(([id, [t, ...a]]) => [id, t, t === "loungeStatus" ? "(omitido)" : JSON.stringify(a).slice(0, 300)]);
+    return { passos, nowPlaying: sess.nowPlaying, eventos: resumo };
+  }
+
   async aoVivo() {
     await this.atualizarTocando();
     return this.publico();
@@ -207,7 +228,7 @@ export class Sala {
 
   async fetch(request) {
     const { metodo, args = [] } = await request.json();
-    const permitidos = ["aoVivo", "publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
+    const permitidos = ["debugTv", "aoVivo", "publico", "adicionar", "parear", "esquecerTv", "controle", "remover", "limpar"];
     try {
       if (!permitidos.includes(metodo)) throw new SalaError("metodo", "Método inválido.");
       return Response.json(await this.core[metodo](...args));

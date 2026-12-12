@@ -165,6 +165,7 @@ export class LoungeSession {
   }
 
   handleEvents(events) {
+    if (this.log) for (const ev of events) this.log.push(ev);
     for (const [id, [type, ...args]] of events) {
       this.lastEventId = id;
       if (type === "c") this.sid = args[0];
