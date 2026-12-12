@@ -92,6 +92,7 @@
         <button class="sec" data-acao="resume">⏯ Continuar</button>
         <button class="sec" data-acao="next">⏭ Próxima</button>
       </div>
+      <p id="semTv" class="dica" hidden>📺 Nenhuma TV conectada. O admin precisa parear a TV em ⚙️ Configuração para a fila tocar e para o site saber o que está tocando.</p>
       <p id="agora" class="dica" hidden></p>
       <ul id="fila" class="lista"></ul>
     </section>
@@ -162,7 +163,8 @@ if (!deviceId) { deviceId = crypto.randomUUID(); ls.set("karaoke.deviceId", devi
 let nome = ls.get("karaoke.nome", "");
 let tokenAdmin = ls.get("karaoke.admin", null);
 let sala = { tv: null, fila: [], tocando: null, filaNaTv: false };
-let pagina = "buscar";
+const PAGINAS = ["buscar", "fila", "config"];
+let pagina = PAGINAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "buscar";
 let cooldownAte = 0;
 
 let timerStatus;
@@ -199,7 +201,12 @@ function extrairId(texto) {
 // ---------- navegação (menu sanduíche) ----------
 const TITULOS = { buscar: "· Buscar", fila: "· Fila", config: "· Configuração" };
 function fecharMenu() { $("menu").hidden = true; $("btnMenu").setAttribute("aria-expanded", "false"); }
-function irPara(p) { pagina = p; fecharMenu(); render(); if (p === "fila") atualizarSala(); }
+function irPara(p) {
+  pagina = p; fecharMenu();
+  if (location.hash !== `#${p}`) history.replaceState(null, "", `#${p}`); // recarregar mantém a aba
+  render(); if (p === "fila") atualizarSala();
+}
+window.addEventListener("hashchange", () => { const p = location.hash.slice(1); if (PAGINAS.includes(p) && p !== pagina) irPara(p); });
 $("btnMenu").onclick = () => {
   const abrir = $("menu").hidden;
   $("menu").hidden = !abrir; $("btnMenu").setAttribute("aria-expanded", String(abrir));
@@ -223,6 +230,7 @@ function render() {
 
 function renderSala() {
   $("tvInfo").textContent = sala.tv ? `· 📺 ${sala.tv.nome}` : "· nenhuma TV conectada";
+  $("semTv").hidden = !!sala.tv;
   $("tvConectada").hidden = !sala.tv; $("tvParear").hidden = !!sala.tv;
   $("nomeTv").textContent = sala.tv?.nome ?? "";
   const atual = sala.fila.find((m) => m.id === sala.tocando);
