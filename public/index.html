@@ -36,6 +36,8 @@
   .info b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .info small { opacity: .7; }
   ul.lista li.anterior { opacity: .55; }
+  ul.lista li.nova { outline: 2px solid var(--acc); border-radius: 8px; padding-inline: 6px; animation: piscar 1s ease-out 2; }
+  @keyframes piscar { 50% { background: #e0336b33; } }
   ul.lista li.mais { justify-content: center; border-bottom: 0; }
   .info .rotulo { display: block; font-weight: 600; opacity: .8; font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; }
   .acoes { display: flex; flex-direction: column; gap: 4px; }
@@ -232,8 +234,18 @@ function render() {
 }
 
 let verTodas = false;
+let destacarUid = null; // música recém-pedida, destacada na fila
+let timerDestaque;
+
+// Posição de uma música entre as que ainda vão tocar (1 = a próxima); 0 se não estiver lá.
+function posicaoNaFila(uid) {
+  const f = sala.fila;
+  const iAtual = sala.tocando ? f.map((m) => m.id).lastIndexOf(sala.tocando) : -1;
+  return f.slice(iAtual + 1).findIndex((m) => m.uid === uid) + 1;
+}
 
 function itemFila(m, rotulo, classe = "") {
+  if (m.uid && m.uid === destacarUid) { classe = `${classe} nova`.trim(); rotulo = `${rotulo} · ⭐ sua música`; }
   const li = el("li", { className: classe },
     thumb(m.id),
     el("div", { className: "info" },
@@ -281,6 +293,16 @@ function renderSala() {
     itens.push(el("li", { className: "mais" }, btn));
   }
   lista.replaceChildren(...itens);
+}
+
+// Depois de pedir: abre a fila, mostra a música nova (mesmo se estiver além das 2 próximas) e rola até ela.
+function mostrarNaFila(uid) {
+  clearTimeout(timerDestaque);
+  destacarUid = uid;
+  if (posicaoNaFila(uid) > 2) verTodas = true;
+  irPara("fila");
+  requestAnimationFrame(() => document.querySelector("#fila li.nova")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  timerDestaque = setTimeout(() => { destacarUid = null; renderSala(); }, 10_000);
 }
 
 async function atualizarSala() {
@@ -347,8 +369,11 @@ async function pedir(videoId, titulo, botao) {
     const meu = sala.fila.filter((m) => m.id === videoId && m.nome === nome).at(-1);
     if (meu) { meusUids.add(meu.uid); ls.set("karaoke.meus", [...meusUids].slice(-50)); }
     pedirPermissaoNotificacao();
-    status(sala.aviso ?? `"${titulo}" entrou na fila (posição ${sala.fila.length}).`, !!sala.aviso);
+    const pos = meu ? posicaoNaFila(meu.uid) : 0;
+    const onde = pos === 1 ? "é a próxima!" : pos > 1 ? `está em ${pos}º na fila.` : "entrou na fila.";
+    status(sala.aviso ?? `"${titulo}" ${onde}`, !!sala.aviso);
     if (botao) botao.textContent = "✓";
+    if (meu) mostrarNaFila(meu.uid);
   } catch (e) {
     if (e.corpo?.espera) cooldownAte = Date.now() + e.corpo.espera * 1000;
     status(e.message, true);
