@@ -8,6 +8,8 @@
 // Cada busca fica em cache por 1 dia na borda da Cloudflare (Cache API), para
 // responder rápido e chamar o YouTube menos vezes.
 
+import { escolherOriginal, ordenar } from "./afinidade.js";
+
 const SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
 const CLIENT = { clientName: "WEB", clientVersion: "2.20261201.00.00", hl: "pt", gl: "BR" };
 const ONLY_VIDEOS = "EgIQAQ%3D%3D"; // filtro "Tipo: vídeo"
@@ -48,12 +50,8 @@ function findVideos(node, out = []) {
   return out;
 }
 
-/** Coloca primeiro os vídeos que dizem ser de karaokê no título. */
-function karaokeScore(title) {
-  return /karaok|karaoque|playback|sing along|lyrics|com letra/i.test(title) ? 1 : 0;
-}
-
-export function toResults(data) {
+/** Vídeos da resposta, na ordem do YouTube, sem ao vivo e sem repetidos. */
+export function extrair(data) {
   const seen = new Set();
   const items = [];
   for (const v of findVideos(data?.contents)) {
@@ -65,11 +63,35 @@ export function toResults(data) {
       canal: text(v.ownerText ?? v.longBylineText),
       duracao: text(v.lengthText),
       thumb: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`,
-      _ordem: items.length,
     });
   }
-  items.sort((a, b) => karaokeScore(b.titulo) - karaokeScore(a.titulo) || a._ordem - b._ordem);
-  return items.slice(0, MAX_RESULTS).map(({ _ordem, ...r }) => r);
+  return items;
+}
+
+/**
+ * Resultados finais: karaokê primeiro e, entre eles, os mais parecidos com a versão original
+ * (duração e, quando já calculado, o áudio comparado sem ligar para o tom; ver afinidade.js).
+ */
+export function toResults(data, { norm, original } = {}) {
+  return ordenar(extrair(data), { norm, original }).slice(0, MAX_RESULTS);
+}
+
+async function innertube(fetchFn, query) {
+  return fetchFn(SEARCH_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept-language": "pt-BR,pt;q=0.9" },
+    body: JSON.stringify({ context: { client: CLIENT }, query, params: ONLY_VIDEOS }),
+  });
+}
+
+/** A versão original (clipe/estúdio) da música, para comparar. Falhar aqui não atrapalha a busca. */
+async function buscarOriginal(fetchFn, norm) {
+  try {
+    const res = await innertube(fetchFn, norm);
+    return res.ok ? escolherOriginal(extrair(await res.json())) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -87,14 +109,10 @@ export async function searchKaraoke(q, { cache, fetchFn = fetch } = {}) {
     if (hit) return { resultados: await hit.json(), cache: true };
   }
 
-  const res = await fetchFn(SEARCH_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "accept-language": "pt-BR,pt;q=0.9" },
-    body: JSON.stringify({ context: { client: CLIENT }, query: `${norm} karaoke`, params: ONLY_VIDEOS }),
-  });
+  const [res, original] = await Promise.all([innertube(fetchFn, `${norm} karaoke`), buscarOriginal(fetchFn, norm)]);
   if (!res.ok) throw new SearchError("falha_busca", `O YouTube recusou a busca (HTTP ${res.status}). Cole o link do vídeo por enquanto.`, 502);
 
-  const resultados = toResults(await res.json());
+  const resultados = toResults(await res.json(), { norm, original });
   if (cache && resultados.length) {
     await cache.put(
       cacheKey,
