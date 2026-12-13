@@ -43,3 +43,15 @@ test("a comparação de áudio vale mais e informa a diferença de tom", () => {
   assert.equal(ordem[0].tom, -2);
   assert.equal("tom" in ordem[1], false);
 });
+
+test("áudio: descarta só abaixo do piso e não descarta nada se nenhum karaokê bateu", () => {
+  const itens = ["a", "b", "c", "d"].map((id) => r(id, `Música karaokê ${id}`, "4:00"));
+  const original = r("o", "Música", "4:00");
+  const ordem = (karaoke) => ordenar(itens, { norm: "musica", original, dados: { musica: { original: "o", karaoke } } }).map((x) => x.videoId);
+  // a = karaokê feito do original sem voz (0,95); b = mesma música em outro tom (0,80, fica no
+  // meio: não confirma por estar longe do melhor, mas não é descartada); c = outra música (0,70)
+  assert.deepEqual(ordem({ a: { semelhanca: 0.95, tom: 0 }, b: { semelhanca: 0.8, tom: -2 }, c: { semelhanca: 0.7, tom: 0 } }), ["a", "b", "d", "c"]);
+  // nenhum passou de 0,75: o original devia estar errado, então ninguém é descartado e vale a nota
+  // combinada (a e c não vão para o fim da lista)
+  assert.deepEqual(ordem({ c: { semelhanca: 0.6, tom: 0 }, a: { semelhanca: 0.55, tom: 0 } }), ["b", "a", "c", "d"]);
+});

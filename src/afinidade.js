@@ -14,6 +14,11 @@
 import DADOS from "./afinidade-dados.js";
 
 export const KARAOKE = /karaok|karaoque|playback|sing along|lyrics|com letra/i;
+// Semelhança de áudio (0..1): a partir de CONFIRMA o karaokê é a mesma música; abaixo de DESCARTA,
+// não é. Entre os dois, inconclusivo. FOLGA: para confirmar, também precisa estar perto do melhor.
+export const CONFIRMA = 0.75;
+export const DESCARTA = 0.72;
+export const FOLGA = 0.1;
 const NAO_ORIGINAL = /karaok|karaoque|playback|instrumental|cover|reac|tutorial|aula|cifra|letra|lyrics/i;
 
 /** "1:02:03" ou "4:58" -> segundos (null se não der para ler). */
@@ -42,10 +47,19 @@ export function ordenar(itens, { norm, original, dados = DADOS } = {}) {
   const audio = (norm && dados[norm]?.karaoke) || {};
   const durOriginal = segundos(original?.duracao);
   const n = itens.length || 1;
-  // 1 = o áudio bate com o original (perto da melhor semelhança medida para essa busca),
-  // 0 = ainda não comparado, -1 = comparado e longe do original (outra música, trecho, medley...)
+  // 1 = o áudio bate com o original, 0 = ainda não comparado ou inconclusivo,
+  // -1 = comparado e longe do original (outra música, trecho, medley...).
+  // Limiares medidos com áudio real (scripts/comparar_audio.py): versões da mesma música dão
+  // 0,76–0,88 (até 0,95 quando o karaokê é o próprio original sem voz), e outras músicas do mesmo
+  // estilo, até 0,71. Se nenhum karaokê passou de CONFIRMA, o "original" escolhido provavelmente
+  // estava errado (clipe com cena longa, outra versão...): aí não se confirma nem descarta nada.
   const melhor = Math.max(0, ...Object.values(audio).map((a) => a.semelhanca));
-  const bate = (a) => (!a ? 0 : a.semelhanca >= melhor - 0.05 ? 1 : -1);
+  const confiavel = melhor >= CONFIRMA;
+  const bate = (a) => {
+    if (!a || !confiavel) return 0;
+    if (a.semelhanca >= CONFIRMA && a.semelhanca >= melhor - FOLGA) return 1;
+    return a.semelhanca < DESCARTA ? -1 : 0;
+  };
   const comNota = itens.map((r, i) => {
     const prior = 1 - i / n; // ordem do YouTube
     const dur = notaDuracao(segundos(r.duracao), durOriginal);

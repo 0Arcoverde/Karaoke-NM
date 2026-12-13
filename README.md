@@ -49,9 +49,12 @@ A ordem dos karaokês leva em conta o quanto cada um se parece com a gravação 
   pega o primeiro resultado que não é karaokê/cover como original e sobe os karaokês de duração
   parecida (trechos, medleys e outras músicas descem).
 - **Áudio, para as músicas já analisadas:** `scripts/comparar_audio.py` baixa o áudio do original e dos
-  karaokês, tira o *chroma* (as 12 notas, sem oitava), acha a transposição que melhor alinha as duas
-  versões e mede a semelhança com DTW. Um karaokê 2 semitons abaixo conta como igual ao original, e a
-  busca mostra "2 semitons abaixo do original". O resultado vai para `src/afinidade-dados.js`.
+  karaokês, tira o *chroma* (as 12 notas, sem oitava, com a afinação da gravação corrigida), testa as 12
+  transposições (e uma mudança de tom de ±1/±2 semitons no meio da música) e mede a semelhança com DTW,
+  tolerando vinheta, intro/final diferentes e andamento de ×0,5 a ×2. Um karaokê 2 semitons abaixo conta
+  como igual ao original, e a busca mostra "2 semitons abaixo do original". Com áudio real, a mesma
+  música dá 0,76–0,88 e outras músicas, até ~0,71: a busca confirma a partir de 0,75 e descarta abaixo
+  de 0,72. O resultado vai para `src/afinidade-dados.js`. Leva ~2–3 s por karaokê (fora o download).
 
 O YouTube bloqueia download de áudio vindo de servidores (Cloudflare, GitHub Actions), então a análise
 de áudio roda no seu computador e o resultado entra por commit:
