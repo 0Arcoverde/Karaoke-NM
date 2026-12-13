@@ -356,6 +356,14 @@ async function pedir(videoId, titulo, botao) {
   }
 }
 
+// diferença de tom do karaokê para a gravação original (só aparece quando o áudio já foi comparado)
+function textoTom(tom) {
+  if (tom == null) return "";
+  if (tom === 0) return " · tom original";
+  const n = Math.abs(tom);
+  return ` · ${n} ${n === 1 ? "semitom" : "semitons"} ${tom < 0 ? "abaixo" : "acima"} do original`;
+}
+
 $("formBusca").onsubmit = async (ev) => {
   ev.preventDefault();
   const q = $("busca").value.trim();
@@ -368,7 +376,7 @@ $("formBusca").onsubmit = async (ev) => {
       const b = el("button", { textContent: "+ Fila" });
       b.onclick = () => pedir(r.videoId, r.titulo, b);
       return el("li", {}, thumb(r.videoId),
-        el("div", { className: "info" }, el("b", { textContent: r.titulo }), el("small", { textContent: `${r.canal} · ${r.duracao}` })), b);
+        el("div", { className: "info" }, el("b", { textContent: r.titulo }), el("small", { textContent: `${r.canal} · ${r.duracao}${textoTom(r.tom)}` })), b);
     }));
   } catch (e) { status(e.message, true); }
 };

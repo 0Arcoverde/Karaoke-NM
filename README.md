@@ -40,6 +40,32 @@ cada requisição abre uma sessão curta com a TV, manda o comando e termina.
 "karaoke" ao texto, ignora transmissões ao vivo e põe primeiro os vídeos com "karaokê" no título. Cada busca
 fica 1 dia em cache na borda da Cloudflare. Se a busca falhar, ainda dá para colar o link do vídeo.
 
+#### Karaokê mais parecido com o original (sem mexer no tom)
+
+A ordem dos karaokês leva em conta o quanto cada um se parece com a gravação original. Nada no áudio
+é alterado; muda só a ordem da lista (`src/afinidade.js`).
+
+- **Duração, em toda busca:** junto com a busca de karaokê, o Worker busca a música sem "karaoke",
+  pega o primeiro resultado que não é karaokê/cover como original e sobe os karaokês de duração
+  parecida (trechos, medleys e outras músicas descem).
+- **Áudio, para as músicas já analisadas:** `scripts/comparar_audio.py` baixa o áudio do original e dos
+  karaokês, tira o *chroma* (as 12 notas, sem oitava, com a afinação da gravação corrigida), testa as 12
+  transposições (e uma mudança de tom de ±1/±2 semitons no meio da música) e mede a semelhança com DTW,
+  tolerando vinheta, intro/final diferentes e andamento de ×0,5 a ×2. Um karaokê 2 semitons abaixo conta
+  como igual ao original, e a busca mostra "2 semitons abaixo do original". Com áudio real, a mesma
+  música dá 0,76–0,88 e outras músicas, até ~0,71: a busca confirma a partir de 0,75 e descarta abaixo
+  de 0,72. O resultado vai para `src/afinidade-dados.js`. Leva ~2–3 s por karaokê (fora o download).
+
+O YouTube bloqueia download de áudio vindo de servidores (Cloudflare, GitHub Actions), então a análise
+de áudio roda no seu computador e o resultado entra por commit:
+
+```bash
+pip install yt-dlp numpy     # e o ffmpeg
+python scripts/comparar_audio.py "evidencias" "garota de ipanema"
+python scripts/comparar_audio.py --arquivo musicas.txt      # uma música por linha
+git add src/afinidade-dados.js && git commit -m "Afinidade de áudio" && git push
+```
+
 ### Rodar localmente
 
 ```bash

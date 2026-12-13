@@ -30,19 +30,18 @@ test("extrai vídeos, tira ao vivo e duplicados, e põe karaokê primeiro", () =
   assert.equal(r[0].duracao, "4:58");
 });
 
-test("busca chama o YouTube uma vez e depois usa o cache", async () => {
-  let chamadas = 0;
+test("busca chama o YouTube (karaokê + original) uma vez e depois usa o cache", async () => {
+  const consultas = [];
   const fetchFn = async (url, init) => {
-    chamadas++;
     assert.match(url, /youtubei\/v1\/search/);
-    assert.equal(JSON.parse(init.body).query, "evidencias karaoke");
+    consultas.push(JSON.parse(init.body).query);
     return new Response(JSON.stringify(RESPOSTA));
   };
   const mem = new Map();
   const cache = { match: async (r) => mem.get(r.url)?.clone(), put: async (r, res) => void mem.set(r.url, res) };
   const a = await searchKaraoke("Evidências", { cache, fetchFn });
   const b = await searchKaraoke("evidencias karaoke", { cache, fetchFn });
-  assert.equal(chamadas, 1);
+  assert.deepEqual(consultas.sort(), ["evidencias", "evidencias karaoke"]);
   assert.equal(a.cache, false);
   assert.equal(b.cache, true);
   assert.deepEqual(a.resultados, b.resultados);
