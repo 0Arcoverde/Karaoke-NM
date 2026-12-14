@@ -1,0 +1,11 @@
+# Cloudflare Pages: serve a página (public/) em <projeto>.pages.dev.
+# As rotas /api/* são repassadas ao Worker "karaoke-nm" (src/worker.js) por um
+# service binding, porque é lá que vivem a fila (Durable Object) e a senha do admin.
+# Pages não consegue declarar Durable Objects, só usar os de um Worker.
+name = "karaoke-nm"
+pages_build_output_dir = "./public"   # cópia de ../public (scripts/copiar-public.js)
+compatibility_date = "2026-12-01"
+
+[[services]]
+binding = "API"
+service = "karaoke-nm"
