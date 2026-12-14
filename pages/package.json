@@ -1,0 +1,5 @@
+{
+  "name": "karaoke-nm-pages",
+  "private": true,
+  "description": "Projeto do Cloudflare Pages. Este arquivo faz o wrangler usar pages/wrangler.toml, e não o wrangler.toml do Worker na raiz."
+}

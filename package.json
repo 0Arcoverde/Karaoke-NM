@@ -6,7 +6,10 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.js",
-    "smoke:lounge": "node scripts/smoke-lounge.js"
+    "smoke:lounge": "node scripts/smoke-lounge.js",
+    "pages:copiar": "node scripts/copiar-public.js",
+    "pages:dev": "npm run pages:copiar && cd pages && wrangler pages dev --port 8788",
+    "pages:deploy": "npm run pages:copiar && cd pages && wrangler pages deploy"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

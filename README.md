@@ -66,11 +66,24 @@ python scripts/comparar_audio.py --arquivo musicas.txt      # uma música por li
 git add src/afinidade-dados.js && git commit -m "Afinidade de áudio" && git push
 ```
 
+### Endereço no Cloudflare Pages
+
+O site também sai em **https://karaoke-nm.pages.dev** (o nome do projeto no Pages vira o subdomínio).
+O Pages serve a página (`public/`) e repassa `/api/*` ao Worker por um *service binding*
+(`pages/wrangler.toml` e `pages/functions/api/[[path]].js`): a fila (Durable Object) e a senha do admin
+continuam no Worker, porque o Pages não consegue declarar Durable Objects. Os dois endereços mostram a mesma fila.
+
+O deploy do GitHub Actions publica o Worker e depois o Pages, e cria o projeto no Pages na primeira vez.
+Para usar outro subdomínio, crie a variável `PAGES_PROJECT` (ex.: `vamoscantar`) no environment
+"Cloudflare" do GitHub. O token `CLOUDFLARE_API_TOKEN` precisa da permissão **Cloudflare Pages: Edit**,
+além das de Workers.
+
 ### Rodar localmente
 
 ```bash
 npm install
 npm run dev            # wrangler dev, abre em http://localhost:8787
+npm run pages:dev      # com o "npm run dev" rodando: a versão do Pages em http://localhost:8788
 npm test               # testes unitários (sem rede)
 npm run smoke:lounge   # confere se o protocolo do YouTube ainda responde (usa a rede, não precisa de TV)
 ```
